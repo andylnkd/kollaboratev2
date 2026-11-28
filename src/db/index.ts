@@ -8,8 +8,15 @@ declare global {
   var __kollaborateV2TablesReady: boolean | undefined;
 }
 
+function getCleanDatabaseUrl(): string | null {
+  const raw = process.env.DATABASE_URL?.trim();
+  if (!raw) return null;
+  const unquoted = raw.replace(/^["']|["']$/g, "").trim();
+  return unquoted.length > 0 ? unquoted : null;
+}
+
 export function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0);
+  return Boolean(getCleanDatabaseUrl());
 }
 
 function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized: false } {
@@ -34,12 +41,12 @@ function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized:
 }
 
 export function getPgPool(): Pool | null {
-  if (!isDatabaseConfigured()) {
+  const connectionString = getCleanDatabaseUrl();
+  if (!connectionString) {
     return null;
   }
 
   if (!globalThis.__kollaboratePool) {
-    const connectionString = process.env.DATABASE_URL!.trim();
     // Strip sslmode from URL so explicit pg Pool ssl option controls verification cleanly
     const cleanUrl = connectionString.replace(/([?&])sslmode=[^&]+(&?)/i, (_m, p1, p2) =>
       p1 === "?" && p2 ? "?" : p2 ? p1 : ""
