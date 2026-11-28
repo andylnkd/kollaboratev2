@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 
 const LINKS = [
-  { href: "/#how-it-works", label: "How It Works", match: "/" },
+  { href: "/explore", label: "Explore 48k", match: "/explore" },
   { href: "/#strategy-preview", label: "Live Preview", match: "/#strategy" },
   { href: "/ops", label: "Operator Desk", match: "/ops" },
   { href: "/d/apexflow-alex-controls", label: "Sample Deal Room", match: "/d/" },

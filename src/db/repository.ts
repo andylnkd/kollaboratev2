@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { desc, eq } from "drizzle-orm";
-import { getDb, isDatabaseConfigured } from "@/db";
+import { getDb, hasV2Tables, isDatabaseConfigured } from "@/db";
 import {
   campaigns,
   voices,
@@ -22,6 +22,12 @@ import {
 import { createSeedStoreData, type LocalStoreData } from "@/db/seed-data";
 
 const LOCAL_STORE_PATH = path.join(process.cwd(), ".kollaborate-local-store.json");
+
+async function getActiveDb() {
+  if (!isDatabaseConfigured()) return null;
+  const ready = await hasV2Tables();
+  return ready ? getDb() : null;
+}
 
 function reviveDates<T>(obj: T): T {
   const isoRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -67,12 +73,12 @@ export interface EnrichedDeal extends DealRecord {
 }
 
 export function getStorageMode(): "postgres" | "local_file" {
-  return isDatabaseConfigured() ? "postgres" : "local_file";
+  return isDatabaseConfigured() && globalThis.__kollaborateV2TablesReady ? "postgres" : "local_file";
 }
 
 export const repo = {
   async listCampaigns(): Promise<CampaignRecord[]> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       return db.select().from(campaigns).orderBy(desc(campaigns.createdAt));
     }
@@ -83,7 +89,7 @@ export const repo = {
   },
 
   async getCampaignById(id: string): Promise<CampaignRecord | null> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const rows = await db.select().from(campaigns).where(eq(campaigns.id, id)).limit(1);
       return rows[0] ?? null;
@@ -92,7 +98,7 @@ export const repo = {
   },
 
   async getCampaignByClientToken(token: string): Promise<CampaignRecord | null> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const rows = await db
         .select()
@@ -105,7 +111,7 @@ export const repo = {
   },
 
   async createCampaign(input: Omit<CampaignRecord, "createdAt" | "updatedAt">): Promise<CampaignRecord> {
-    const db = getDb();
+    const db = await getActiveDb();
     const now = new Date();
     if (db) {
       const [inserted] = await db
@@ -122,7 +128,7 @@ export const repo = {
   },
 
   async listVoices(): Promise<VoiceRecord[]> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       return db.select().from(voices).orderBy(desc(voices.buyerDensityScore));
     }
@@ -131,7 +137,7 @@ export const repo = {
   },
 
   async getVoiceById(id: string): Promise<VoiceRecord | null> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const rows = await db.select().from(voices).where(eq(voices.id, id)).limit(1);
       return rows[0] ?? null;
@@ -140,7 +146,7 @@ export const repo = {
   },
 
   async upsertVoice(input: Omit<VoiceRecord, "createdAt" | "updatedAt">): Promise<VoiceRecord> {
-    const db = getDb();
+    const db = await getActiveDb();
     const now = new Date();
     if (db) {
       const existing = await db.select().from(voices).where(eq(voices.id, input.id)).limit(1);
@@ -172,7 +178,7 @@ export const repo = {
   },
 
   async updateVoice(id: string, patch: Partial<VoiceRecord>): Promise<VoiceRecord | null> {
-    const db = getDb();
+    const db = await getActiveDb();
     const now = new Date();
     if (db) {
       const [updated] = await db
@@ -191,7 +197,7 @@ export const repo = {
   },
 
   async listDeals(campaignId?: string): Promise<EnrichedDeal[]> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const dealRows = campaignId
         ? await db.select().from(deals).where(eq(deals.campaignId, campaignId)).orderBy(desc(deals.updatedAt))
@@ -278,7 +284,7 @@ export const repo = {
   },
 
   async createDeal(input: Omit<DealRecord, "createdAt" | "updatedAt">): Promise<DealRecord> {
-    const db = getDb();
+    const db = await getActiveDb();
     const now = new Date();
     if (db) {
       const [inserted] = await db
@@ -295,7 +301,7 @@ export const repo = {
   },
 
   async updateDeal(id: string, patch: Partial<DealRecord>): Promise<DealRecord | null> {
-    const db = getDb();
+    const db = await getActiveDb();
     const now = new Date();
     if (db) {
       const [updated] = await db
@@ -320,7 +326,7 @@ export const repo = {
     summary: string;
     metadata?: Record<string, unknown>;
   }): Promise<void> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       await db.insert(dealEvents).values({
         dealId: input.dealId,
@@ -353,7 +359,7 @@ export const repo = {
     ipHash: string | null;
     isBot: boolean;
   }): Promise<void> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       await db.insert(linkClicks).values(input);
       return;
@@ -371,7 +377,7 @@ export const repo = {
     valueCents?: number;
     notes?: string;
   }): Promise<ConversionEventRecord> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const [inserted] = await db
         .insert(conversionEvents)
@@ -404,7 +410,7 @@ export const repo = {
   async addVideoSnapshot(
     input: Omit<VideoSnapshotRecord, "id" | "capturedAt">
   ): Promise<VideoSnapshotRecord> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const [inserted] = await db.insert(videoSnapshots).values(input).returning();
       return inserted;
@@ -418,7 +424,7 @@ export const repo = {
   },
 
   async listConversions(dealId?: string): Promise<ConversionEventRecord[]> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       return dealId
         ? db
@@ -435,7 +441,7 @@ export const repo = {
   },
 
   async createLead(input: Omit<LeadRecord, "createdAt">): Promise<LeadRecord> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       const [inserted] = await db.insert(leads).values(input).returning();
       return inserted;
@@ -448,7 +454,7 @@ export const repo = {
   },
 
   async listLeads(): Promise<LeadRecord[]> {
-    const db = getDb();
+    const db = await getActiveDb();
     if (db) {
       return db.select().from(leads).orderBy(desc(leads.createdAt));
     }

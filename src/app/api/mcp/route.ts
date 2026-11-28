@@ -12,6 +12,7 @@ import {
   createDealWithContract,
 } from "@/services/operations";
 import { verifyPublishedYouTubeVideo } from "@/lib/youtube";
+import { getExplorerSummary, searchExplorerCompanies } from "@/services/explorer";
 import { extractYouTubeVideoId, getAppUrl, makeId, makeToken, normalizeUrl } from "@/lib/utils";
 
 function buildMcpServer(reqOrigin: string): McpServer {
@@ -272,6 +273,55 @@ function buildMcpServer(reqOrigin: string): McpServer {
     }
   );
 
+  server.registerTool(
+    "search_companies",
+    {
+      description:
+        "Search the live 48,763-company Hetzner PostgreSQL directory (company_master) by free-text keyword, category, sub-category, B2B-only filter, or data source (Product Hunt, Wellfound, Active Ads).",
+      inputSchema: {
+        q: z.string().optional().describe("Free-text search across name, description, and URL"),
+        category: z.string().optional().describe("Category name (e.g. Manufacturing, Agriculture, Software, Logistics)"),
+        subCategory: z.string().optional().describe("Optional sub-category id (e.g. robotics, precision, ai)"),
+        source: z
+          .enum(["all", "producthunt", "wellfound", "facebook_ads", "app_store", "play_store"])
+          .default("all"),
+        b2bOnly: z.boolean().default(true),
+        limit: z.number().int().min(1).max(30).default(10),
+      },
+    },
+    async (args) => {
+      const [summary, results] = await Promise.all([
+        getExplorerSummary({ q: args.q, b2bOnly: args.b2bOnly, source: args.source }),
+        searchExplorerCompanies({
+          q: args.q,
+          category: args.category,
+          subCategory: args.subCategory,
+          source: args.source,
+          b2bOnly: args.b2bOnly,
+          limit: args.limit,
+          page: 1,
+        }),
+      ]);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                totalMatches: results.total,
+                topCategories: summary.categories.slice(0, 8),
+                subClusters: results.subClusters,
+                companies: results.companies,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
   return server;
 }
 
@@ -289,6 +339,7 @@ export async function GET(req: NextRequest) {
       "create_deal_room",
       "list_followups",
       "verify_published_video",
+      "search_companies",
     ],
   });
 }
