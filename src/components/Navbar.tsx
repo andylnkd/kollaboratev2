@@ -1,10 +1,21 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Menu, X } from "lucide-react";
+
+const LINKS = [
+  { href: "/#how-it-works", label: "How It Works", match: "/" },
+  { href: "/#strategy-preview", label: "Live Preview", match: "/#strategy" },
+  { href: "/ops", label: "Operator Desk", match: "/ops" },
+  { href: "/d/apexflow-alex-controls", label: "Sample Deal Room", match: "/d/" },
+  { href: "/c/apexflow-chem-q2", label: "Client Portal", match: "/c/" },
+];
 
 export default function Navbar() {
   const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
     <header className="site-header">
@@ -15,44 +26,64 @@ export default function Navbar() {
         </Link>
 
         <nav className="nav-links" aria-label="Primary navigation">
-          <Link
-            href="/#how-it-works"
-            className={`nav-link ${pathname === "/" ? "nav-link-active" : ""}`}
-          >
-            How It Works
-          </Link>
-          <Link href="/#strategy-preview" className="nav-link">
-            Live Preview
-          </Link>
-          <Link
-            href="/ops"
-            className={`nav-link ${pathname?.startsWith("/ops") ? "nav-link-active" : ""}`}
-          >
-            Operator Desk
-          </Link>
-          <Link
-            href="/d/apexflow-alex-controls"
-            className={`nav-link ${pathname?.startsWith("/d/") ? "nav-link-active" : ""}`}
-          >
-            Sample Deal Room
-          </Link>
-          <Link
-            href="/c/apexflow-chem-q2"
-            className={`nav-link ${pathname?.startsWith("/c/") ? "nav-link-active" : ""}`}
-          >
-            Client Portal
-          </Link>
+          {LINKS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`nav-link ${
+                item.match !== "/#strategy" && pathname?.startsWith(item.match) && (item.match !== "/" || pathname === "/")
+                  ? "nav-link-active"
+                  : ""
+              }`}
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
 
         <div className="nav-actions">
-          <Link href="/#start" className="btn btn-secondary btn-sm">
+          <Link href="/#start" className="btn btn-secondary btn-sm nav-desktop-cta">
             Represent Me
           </Link>
           <Link href="/ops" className="btn btn-primary btn-sm">
-            Open Ops Desk
+            Ops Desk
           </Link>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm nav-mobile-toggle"
+            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            onClick={() => setMobileOpen((prev) => !prev)}
+          >
+            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
         </div>
       </div>
+
+      {mobileOpen && (
+        <div className="mobile-drawer">
+          <div className="container" style={{ display: "grid", gap: "8px", paddingTop: "10px", paddingBottom: "14px" }}>
+            {LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="nav-link"
+                style={{ padding: "8px 0", borderBottom: "1px solid var(--border-hairline)" }}
+                onClick={() => setMobileOpen(false)}
+              >
+                {item.label}
+              </Link>
+            ))}
+            <Link
+              href="/#start"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: "6px", width: "100%" }}
+              onClick={() => setMobileOpen(false)}
+            >
+              Represent Me / Request Shortlist
+            </Link>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

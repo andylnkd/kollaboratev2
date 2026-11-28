@@ -525,6 +525,16 @@ select {
   color: var(--ink-muted);
 }
 
+.nav-mobile-toggle {
+  display: none;
+}
+
+.mobile-drawer {
+  display: none;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   .grid-2,
@@ -534,8 +544,14 @@ select {
     grid-template-columns: 1fr;
   }
 
-  .nav-links {
+  .nav-links,
+  .nav-desktop-cta {
     display: none;
+  }
+
+  .nav-mobile-toggle,
+  .mobile-drawer {
+    display: block;
   }
 
   .contract-paper {
