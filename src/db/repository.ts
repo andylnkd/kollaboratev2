@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { desc, eq } from "drizzle-orm";
 import { getDb, hasV2Tables, isDatabaseConfigured } from "@/db";
@@ -21,7 +22,10 @@ import {
 } from "@/db/schema";
 import { createSeedStoreData, type LocalStoreData } from "@/db/seed-data";
 
-const LOCAL_STORE_PATH = path.join(process.cwd(), ".kollaborate-local-store.json");
+const LOCAL_STORE_PATH =
+  process.env.NODE_ENV === "production"
+    ? path.join(os.tmpdir(), ".kollaborate-local-store.json")
+    : path.join(process.cwd(), ".kollaborate-local-store.json");
 
 async function getActiveDb() {
   if (!isDatabaseConfigured()) return null;

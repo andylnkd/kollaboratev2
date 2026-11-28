@@ -85,12 +85,11 @@ export function getDb(): NodePgDatabase<typeof schema> | null {
  * before `npm run db:push` has been run by the DB owner.
  */
 export async function hasV2Tables(): Promise<boolean> {
-  if (globalThis.__kollaborateV2TablesReady !== undefined) {
-    return globalThis.__kollaborateV2TablesReady;
+  if (globalThis.__kollaborateV2TablesReady === true) {
+    return true;
   }
   const pool = getPgPool();
   if (!pool) {
-    globalThis.__kollaborateV2TablesReady = false;
     return false;
   }
   try {
@@ -98,10 +97,11 @@ export async function hasV2Tables(): Promise<boolean> {
       `SELECT to_regclass('public.campaigns') AS campaigns_tbl`
     );
     const ready = Boolean(res.rows[0]?.campaigns_tbl);
-    globalThis.__kollaborateV2TablesReady = ready;
+    if (ready) {
+      globalThis.__kollaborateV2TablesReady = true;
+    }
     return ready;
   } catch {
-    globalThis.__kollaborateV2TablesReady = false;
     return false;
   }
 }
