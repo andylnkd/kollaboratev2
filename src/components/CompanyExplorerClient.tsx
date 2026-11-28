@@ -78,6 +78,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
   const [page, setPage] = useState(1);
 
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [pings, setPings] = useState<Record<number, PingResult>>({});
   const [pingingIds, setPingingIds] = useState<Record<number, boolean>>({});
   const [batchPinging, setBatchPinging] = useState(false);
@@ -113,9 +114,12 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
       .then((res) => {
         if (active && res && Array.isArray(res.categories)) {
           setSummary(res);
+          setFetchError(null);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setFetchError("Could not reach the explorer API — please refresh.");
+      });
 
     return () => {
       active = false;
@@ -130,6 +134,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     }
     let active = true;
     setLoading(true);
+    setFetchError(null);
     const sp = new URLSearchParams();
     if (debouncedQuery) sp.set("q", debouncedQuery);
     if (selectedCategory !== "all") sp.set("category", selectedCategory);
@@ -140,11 +145,17 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     sp.set("limit", "24");
 
     fetch(`/api/explore/companies?${sp.toString()}`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error("API error");
+        return r.json();
+      })
       .then((res) => {
         if (active && res && Array.isArray(res.companies)) {
           setData(res);
         }
+      })
+      .catch(() => {
+        if (active) setFetchError("Could not load matching companies — check server connection.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -704,6 +715,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
 
       {/* Results Header + Batch Liveness Check */}
       <section style={{ display: "grid", gap: "16px" }}>
+        {fetchError && <div className="callout callout-error">{fetchError}</div>}
         <div
           style={{
             display: "flex",

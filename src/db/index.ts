@@ -43,7 +43,12 @@ export function getPgPool(): Pool | null {
       connectionString: cleanUrl,
       ssl: shouldUseSsl(connectionString),
       max: 10,
+      idleTimeoutMillis: 20000,
       connectionTimeoutMillis: 6000,
+      keepAlive: true,
+    });
+    globalThis.__kollaboratePool.on("error", (err) => {
+      console.error("[PG_POOL_IDLE_ERROR]", err.message);
     });
   }
 
