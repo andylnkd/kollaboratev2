@@ -1,0 +1,72 @@
+name: Build & Deploy to Hetzner
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & verify code
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: ${{ secrets.HETZNER_SSH_KEY != '' }}
+    steps:
+      - name: Deploy to Hetzner VPS via SSH
+        env:
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST || '5.78.176.0' }}
+          HETZNER_USER: ${{ secrets.HETZNER_USER || 'root' }}
+          HETZNER_SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+          GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$HETZNER_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$HETZNER_HOST" >> ~/.ssh/known_hosts
+          printf '%s' "$GHCR_TOKEN" | ssh "$HETZNER_USER@$HETZNER_HOST" "docker login ghcr.io -u '$GHCR_ACTOR' --password-stdin"
+          ssh "$HETZNER_USER@$HETZNER_HOST" << 'REMOTE'
+            set -e
+            cd /opt/kollaboratev2
+            git pull origin main
+            docker compose -f docker-compose.hetzner.yml pull web
+            docker compose -f docker-compose.hetzner.yml up -d --remove-orphans
+            docker image prune -f
+          REMOTE

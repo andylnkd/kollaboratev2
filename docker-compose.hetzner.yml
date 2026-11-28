@@ -1,0 +1,37 @@
+services:
+  web:
+    image: ghcr.io/andylnkd/kollaboratev2:latest
+    container_name: kollaborate_web
+    restart: unless-stopped
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - kollaborate_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: kollaborate_caddy
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-kollaborate.co}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - kollaborate_net
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  kollaborate_net:
+    driver: bridge

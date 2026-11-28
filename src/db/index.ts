@@ -19,7 +19,12 @@ function shouldUseSsl(connectionString: string): boolean | { rejectUnauthorized:
   // Use SSL automatically for remote non-localhost Postgres hosts (e.g., Hetzner)
   try {
     const u = new URL(connectionString);
-    if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "postgres") {
+    if (
+      u.hostname === "localhost" ||
+      u.hostname === "127.0.0.1" ||
+      u.hostname === "postgres" ||
+      u.hostname === "host.docker.internal"
+    ) {
       return false;
     }
     return { rejectUnauthorized: false };

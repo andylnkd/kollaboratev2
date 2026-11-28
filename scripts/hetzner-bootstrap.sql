@@ -1,0 +1,170 @@
+-- One-time Hetzner PostgreSQL bootstrap for Kollaborate v2
+-- Run on your Hetzner server as postgres:
+--   sudo -u postgres psql -d kollaborate -f /opt/kollaboratev2/scripts/hetzner-bootstrap.sql
+
+-- 1. Speed indexes on existing 48,763-company catalog (non-destructive)
+CREATE INDEX IF NOT EXISTS idx_company_master_category
+  ON public.company_master (category);
+
+CREATE INDEX IF NOT EXISTS idx_company_master_search_trgm
+  ON public.company_master
+  USING gin ((coalesce(name, '') || ' ' || coalesce(description, '') || ' ' || coalesce(url, '')) gin_trgm_ops);
+
+-- 2. Clean Kollaborate v2 operational tables (none collide with existing tables)
+CREATE TABLE IF NOT EXISTS public.campaigns (
+  id text PRIMARY KEY,
+  client_token text NOT NULL UNIQUE,
+  brand_name text NOT NULL,
+  brand_url text NOT NULL,
+  industry text NOT NULL,
+  product_summary text NOT NULL,
+  target_buyer text NOT NULL,
+  pitch_style text NOT NULL,
+  cta_goal text NOT NULL,
+  do_say jsonb NOT NULL DEFAULT '[]'::jsonb,
+  never_say jsonb NOT NULL DEFAULT '[]'::jsonb,
+  budget_cents integer NOT NULL DEFAULT 500000,
+  status text NOT NULL DEFAULT 'active',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.voices (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  handle text NOT NULL,
+  platform text NOT NULL DEFAULT 'youtube',
+  channel_url text NOT NULL,
+  channel_id text,
+  contact_email text,
+  linkedin_url text,
+  niche text NOT NULL,
+  subscriber_count integer NOT NULL DEFAULT 0,
+  avg_views integer NOT NULL DEFAULT 0,
+  buyer_density_score integer NOT NULL DEFAULT 0,
+  authenticity_score integer NOT NULL DEFAULT 0,
+  verification_status text NOT NULL DEFAULT 'audited',
+  ownership_proof text,
+  legal_name text,
+  entity_name text,
+  represent_me_enabled boolean NOT NULL DEFAULT false,
+  floor_rate_cents integer,
+  audit_metrics jsonb,
+  completed_deals_count integer NOT NULL DEFAULT 0,
+  on_time_rate_pct integer NOT NULL DEFAULT 100,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.deals (
+  id text PRIMARY KEY,
+  campaign_id text NOT NULL REFERENCES public.campaigns(id) ON DELETE CASCADE,
+  voice_id text NOT NULL REFERENCES public.voices(id) ON DELETE CASCADE,
+  magic_token text NOT NULL UNIQUE,
+  stage text NOT NULL DEFAULT 'vetted',
+  client_approval text NOT NULL DEFAULT 'pending',
+  fit_summary text NOT NULL,
+  outreach_subject text NOT NULL,
+  outreach_email_draft text NOT NULL,
+  native_talking_points jsonb NOT NULL DEFAULT '[]'::jsonb,
+  contract_terms jsonb NOT NULL,
+  contract_body text NOT NULL,
+  otp_code_hash text,
+  otp_expires_at timestamptz,
+  otp_verified_at timestamptz,
+  signer_audit jsonb,
+  counter_offer_note text,
+  draft_submission_url text,
+  draft_notes text,
+  factual_review_status text NOT NULL DEFAULT 'not_submitted',
+  factual_review_notes text,
+  live_video_url text,
+  live_video_id text,
+  link_verified_in_description boolean NOT NULL DEFAULT false,
+  tracking_code text NOT NULL UNIQUE,
+  destination_url text NOT NULL,
+  mention_code text NOT NULL,
+  last_touch_at timestamptz NOT NULL DEFAULT now(),
+  next_follow_up_at timestamptz,
+  follow_up_note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS deals_campaign_idx ON public.deals (campaign_id);
+CREATE INDEX IF NOT EXISTS deals_magic_token_idx ON public.deals (magic_token);
+
+CREATE TABLE IF NOT EXISTS public.deal_events (
+  id serial PRIMARY KEY,
+  deal_id text NOT NULL REFERENCES public.deals(id) ON DELETE CASCADE,
+  actor text NOT NULL,
+  event_type text NOT NULL,
+  summary text NOT NULL,
+  metadata jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.link_clicks (
+  id serial PRIMARY KEY,
+  deal_id text NOT NULL REFERENCES public.deals(id) ON DELETE CASCADE,
+  tracking_code text NOT NULL,
+  referrer text,
+  user_agent text,
+  ip_hash text,
+  is_bot boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS link_clicks_deal_idx ON public.link_clicks (deal_id);
+
+CREATE TABLE IF NOT EXISTS public.conversion_events (
+  id serial PRIMARY KEY,
+  deal_id text NOT NULL REFERENCES public.deals(id) ON DELETE CASCADE,
+  event_type text NOT NULL,
+  source text NOT NULL,
+  value_cents integer NOT NULL DEFAULT 0,
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS conversion_events_deal_idx ON public.conversion_events (deal_id);
+
+CREATE TABLE IF NOT EXISTS public.video_snapshots (
+  id serial PRIMARY KEY,
+  deal_id text NOT NULL REFERENCES public.deals(id) ON DELETE CASCADE,
+  video_id text NOT NULL,
+  view_count integer NOT NULL DEFAULT 0,
+  like_count integer NOT NULL DEFAULT 0,
+  comment_count integer NOT NULL DEFAULT 0,
+  link_present boolean NOT NULL DEFAULT false,
+  buyer_questions jsonb NOT NULL DEFAULT '[]'::jsonb,
+  captured_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS video_snapshots_deal_idx ON public.video_snapshots (deal_id);
+
+CREATE TABLE IF NOT EXISTS public.leads (
+  id text PRIMARY KEY,
+  type text NOT NULL,
+  name text NOT NULL,
+  email text NOT NULL,
+  url text NOT NULL,
+  company_or_channel text,
+  budget_or_rate text,
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 3. Grant kollaborate_app full CRUD on v2 tables (keeping company_master safely read-only)
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.campaigns,
+  public.voices,
+  public.deals,
+  public.deal_events,
+  public.link_clicks,
+  public.conversion_events,
+  public.video_snapshots,
+  public.leads
+TO kollaborate_app;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO kollaborate_app;

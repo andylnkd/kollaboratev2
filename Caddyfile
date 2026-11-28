@@ -1,4 +1,8 @@
-{$APP_DOMAIN:localhost} {
+www.{$APP_DOMAIN:kollaborate.co} {
+  redir https://{$APP_DOMAIN:kollaborate.co}{uri} permanent
+}
+
+{$APP_DOMAIN:kollaborate.co} {
   encode zstd gzip
   reverse_proxy web:3000
 }
