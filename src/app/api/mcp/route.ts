@@ -1,0 +1,322 @@
+import { NextRequest, NextResponse } from "next/server";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { z } from "zod";
+import { isAuthorizedMcpOrApi } from "@/lib/auth";
+import { repo } from "@/db/repository";
+import { analyzeBrandUrl } from "@/services/analyzer";
+import { runVoiceVerificationAudit } from "@/services/verification";
+import {
+  computeCampaignRoi,
+  computeFollowUpQueue,
+  createDealWithContract,
+} from "@/services/operations";
+import { verifyPublishedYouTubeVideo } from "@/lib/youtube";
+import { extractYouTubeVideoId, getAppUrl, makeId, makeToken, normalizeUrl } from "@/lib/utils";
+
+function buildMcpServer(reqOrigin: string): McpServer {
+  const appUrl = getAppUrl(reqOrigin);
+  const server = new McpServer({
+    name: "kollaborate-b2b-mcp",
+    version: "2.0.0",
+  });
+
+  server.registerTool(
+    "analyze_brand_url",
+    {
+      description:
+        "Crawl a B2B or industrial startup URL and generate its target buyer ICP, specific technical pitch style, compliance guardrails, and suggested niche voice archetypes.",
+      inputSchema: {
+        url: z.string().describe("Company website URL (e.g. https://apexflow.industrial)"),
+        goal: z.string().optional().describe("Optional goal or target buyer vertical"),
+      },
+    },
+    async ({ url, goal }) => {
+      const result = await analyzeBrandUrl(url, goal);
+      return {
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    }
+  );
+
+  server.registerTool(
+    "audit_voice_channel",
+    {
+      description:
+        "Run Kollaborate's Identity & Buyer-Density Audit on a YouTube channel or industry voice using YouTube Data API v3 (metrics + comments) and optional Supadata transcripts.",
+      inputSchema: {
+        channelUrl: z.string().describe("YouTube channel URL or @handle"),
+        targetBuyer: z.string().describe("Target B2B buyer persona (e.g. Chemical plant controls engineers)"),
+        contactEmail: z.string().optional().describe("Known creator contact email"),
+        platform: z.enum(["youtube", "newsletter", "podcast", "linkedin"]).default("youtube"),
+      },
+    },
+    async ({ channelUrl, targetBuyer, contactEmail, platform }) => {
+      const result = await runVoiceVerificationAudit({
+        channelUrl,
+        targetBuyer,
+        contactEmail,
+        platform,
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      };
+    }
+  );
+
+  server.registerTool(
+    "list_campaigns",
+    {
+      description:
+        "List all Kollaborate campaigns with live ROI metrics (views, verified clicks, demos booked, committed spend) and shareable Client Portal URLs.",
+      inputSchema: {},
+    },
+    async () => {
+      const campaigns = await repo.listCampaigns();
+      const deals = await repo.listDeals();
+      const payload = campaigns.map((c) => {
+        const cDeals = deals.filter((d) => d.campaignId === c.id);
+        return {
+          id: c.id,
+          brandName: c.brandName,
+          industry: c.industry,
+          pitchStyle: c.pitchStyle,
+          clientPortalUrl: `${appUrl}/c/${c.clientToken}`,
+          roi: computeCampaignRoi(cDeals),
+        };
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+      };
+    }
+  );
+
+  server.registerTool(
+    "create_campaign",
+    {
+      description:
+        "Create a new B2B voice distribution campaign with specific pitch style and Do Say / Never Say technical guardrails.",
+      inputSchema: {
+        brandName: z.string(),
+        brandUrl: z.string(),
+        industry: z.string(),
+        productSummary: z.string(),
+        targetBuyer: z.string(),
+        pitchStyle: z.string(),
+        ctaGoal: z.string(),
+        doSay: z.array(z.string()).default([]),
+        neverSay: z.array(z.string()).default([]),
+        budgetCents: z.number().int().positive().default(500000),
+      },
+    },
+    async (args) => {
+      const campaign = await repo.createCampaign({
+        id: makeId("cmp"),
+        clientToken: makeToken("client", args.brandName),
+        brandName: args.brandName,
+        brandUrl: normalizeUrl(args.brandUrl),
+        industry: args.industry,
+        productSummary: args.productSummary,
+        targetBuyer: args.targetBuyer,
+        pitchStyle: args.pitchStyle,
+        ctaGoal: args.ctaGoal,
+        doSay: args.doSay,
+        neverSay: args.neverSay,
+        budgetCents: args.budgetCents,
+        status: "active",
+      });
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                campaign,
+                clientPortalUrl: `${appUrl}/c/${campaign.clientToken}`,
+                opsUrl: `${appUrl}/ops/campaigns/${campaign.id}`,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerTool(
+    "create_deal_room",
+    {
+      description:
+        "Create a Deal Room for a vetted voice with auto-generated 1-page B2B Sponsorship Contract, native-style talking points, e-sign flow, and tracked /go/[code] redirect link.",
+      inputSchema: {
+        campaignId: z.string(),
+        voiceId: z.string(),
+        deliverableFormat: z.string(),
+        deliverableDetails: z.string(),
+        publishDeadline: z.string().describe("YYYY-MM-DD"),
+        baseFeeCents: z.number().int().nonnegative(),
+        performanceBonusCents: z.number().int().nonnegative().optional(),
+        performanceMetric: z.string().optional(),
+        usageRightsGranted: z.boolean().optional(),
+      },
+    },
+    async (args) => {
+      const deal = await createDealWithContract({
+        ...args,
+        actor: "mcp",
+        reqOrigin,
+      });
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                dealId: deal?.id,
+                dealRoomUrl: deal ? `${appUrl}/d/${deal.magicToken}` : null,
+                trackingUrl: deal ? `${appUrl}/go/${deal.trackingCode}` : null,
+                mentionCode: deal?.mentionCode,
+                outreachSubject: deal?.outreachSubject,
+                outreachEmailDraft: deal?.outreachEmailDraft,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  server.registerTool(
+    "list_followups",
+    {
+      description:
+        "List all overdue and due-soon operational follow-ups across campaigns (unsigned contracts, unanswered pitches, pending 48h factual reviews) with suggested follow-up drafts.",
+      inputSchema: {},
+    },
+    async () => {
+      const deals = await repo.listDeals();
+      const alerts = computeFollowUpQueue(deals).map((a) => ({
+        ...a,
+        dealRoomUrl: `${appUrl}/d/${a.magicToken}`,
+      }));
+      return {
+        content: [{ type: "text", text: JSON.stringify(alerts, null, 2) }],
+      };
+    }
+  );
+
+  server.registerTool(
+    "verify_published_video",
+    {
+      description:
+        "Query YouTube Data API v3 on a creator's published shoutout video to pull live view/like/comment counts, verify tracked description link & FTC disclosure, and surface buyer questions from comments.",
+      inputSchema: {
+        dealMagicToken: z.string().describe("Deal room magic token"),
+        videoUrl: z.string().optional().describe("Published YouTube video URL"),
+      },
+    },
+    async ({ dealMagicToken, videoUrl }) => {
+      const deal = await repo.getDealByToken(dealMagicToken);
+      if (!deal) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Deal not found" }],
+        };
+      }
+      const targetUrl = videoUrl || deal.liveVideoUrl;
+      if (!targetUrl) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "No video URL provided or stored on deal" }],
+        };
+      }
+      const videoId = extractYouTubeVideoId(targetUrl);
+      if (!videoId) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Invalid YouTube URL" }],
+        };
+      }
+
+      const verification = await verifyPublishedYouTubeVideo({
+        videoId,
+        trackingCode: deal.trackingCode,
+        mentionCode: deal.mentionCode,
+        brandName: deal.campaign.brandName,
+      });
+
+      await repo.addVideoSnapshot({
+        dealId: deal.id,
+        videoId,
+        viewCount: verification.viewCount,
+        likeCount: verification.likeCount,
+        commentCount: verification.commentCount,
+        linkPresent: verification.linkPresent,
+        buyerQuestions: verification.buyerQuestions,
+      });
+
+      await repo.updateDeal(deal.id, {
+        liveVideoUrl: targetUrl,
+        liveVideoId: videoId,
+        linkVerifiedInDescription: verification.linkPresent,
+        stage: deal.stage === "paid" ? "paid" : "live_verified",
+        lastTouchAt: new Date(),
+      });
+
+      return {
+        content: [{ type: "text", text: JSON.stringify(verification, null, 2) }],
+      };
+    }
+  );
+
+  return server;
+}
+
+export async function GET(req: NextRequest) {
+  return NextResponse.json({
+    name: "kollaborate-b2b-mcp",
+    version: "2.0.0",
+    transport: "Streamable HTTP (JSON-RPC 2.0 POST /api/mcp)",
+    endpoint: `${getAppUrl(req.nextUrl.origin)}/api/mcp`,
+    tools: [
+      "analyze_brand_url",
+      "audit_voice_channel",
+      "list_campaigns",
+      "create_campaign",
+      "create_deal_room",
+      "list_followups",
+      "verify_published_video",
+    ],
+  });
+}
+
+export async function POST(req: NextRequest) {
+  if (!isAuthorizedMcpOrApi(req)) {
+    return NextResponse.json({ error: "Unauthorized — valid Bearer KOLLABORATE_API_KEY required" }, { status: 401 });
+  }
+
+  try {
+    const server = buildMcpServer(req.nextUrl.origin);
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+
+    await server.connect(transport);
+    const response = await transport.handleRequest(req);
+    return response;
+  } catch (err) {
+    console.error("[MCP_ERROR]", err);
+    return NextResponse.json(
+      {
+        jsonrpc: "2.0",
+        error: { code: -32603, message: "Internal MCP Server Error" },
+        id: null,
+      },
+      { status: 500 }
+    );
+  }
+}
