@@ -11,7 +11,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Valid numeric company id required." }, { status: 400 });
     }
 
-    const result = await pingCompanyWebsite(companyId);
+    const force = req.nextUrl.searchParams.get("force") === "true";
+    const result = await pingCompanyWebsite(companyId, force);
     return NextResponse.json(result);
   } catch (err) {
     console.error("[EXPLORE_PING_ERROR]", err);

@@ -14,6 +14,7 @@ CREATE INDEX IF NOT EXISTS idx_company_master_search_trgm
 CREATE TABLE IF NOT EXISTS public.campaigns (
   id text PRIMARY KEY,
   client_token text NOT NULL UNIQUE,
+  company_id integer,
   brand_name text NOT NULL,
   brand_url text NOT NULL,
   industry text NOT NULL,
@@ -27,6 +28,21 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
   status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.campaigns ADD COLUMN IF NOT EXISTS company_id integer;
+CREATE INDEX IF NOT EXISTS campaigns_company_idx ON public.campaigns (company_id);
+
+CREATE TABLE IF NOT EXISTS public.company_ping_cache (
+  company_id integer PRIMARY KEY,
+  url text NOT NULL,
+  is_live boolean NOT NULL DEFAULT false,
+  status_code integer,
+  status_label text NOT NULL DEFAULT 'Offline',
+  final_url text,
+  page_title text,
+  latency_ms integer NOT NULL DEFAULT 0,
+  checked_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.voices (
@@ -158,6 +174,7 @@ CREATE TABLE IF NOT EXISTS public.leads (
 -- 3. Grant kollaborate_app full CRUD on v2 tables (keeping company_master safely read-only)
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.campaigns,
+  public.company_ping_cache,
   public.voices,
   public.deals,
   public.deal_events,

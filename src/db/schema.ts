@@ -76,22 +76,39 @@ export type DealStage =
   | "live_verified"
   | "paid";
 
-export const campaigns = pgTable("campaigns", {
-  id: text("id").primaryKey(),
-  clientToken: text("client_token").notNull().unique(),
-  brandName: text("brand_name").notNull(),
-  brandUrl: text("brand_url").notNull(),
-  industry: text("industry").notNull(),
-  productSummary: text("product_summary").notNull(),
-  targetBuyer: text("target_buyer").notNull(),
-  pitchStyle: text("pitch_style").notNull(),
-  ctaGoal: text("cta_goal").notNull(),
-  doSay: jsonb("do_say").$type<string[]>().notNull().default([]),
-  neverSay: jsonb("never_say").$type<string[]>().notNull().default([]),
-  budgetCents: integer("budget_cents").notNull().default(500000),
-  status: text("status").notNull().default("active"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: text("id").primaryKey(),
+    clientToken: text("client_token").notNull().unique(),
+    companyId: integer("company_id"),
+    brandName: text("brand_name").notNull(),
+    brandUrl: text("brand_url").notNull(),
+    industry: text("industry").notNull(),
+    productSummary: text("product_summary").notNull(),
+    targetBuyer: text("target_buyer").notNull(),
+    pitchStyle: text("pitch_style").notNull(),
+    ctaGoal: text("cta_goal").notNull(),
+    doSay: jsonb("do_say").$type<string[]>().notNull().default([]),
+    neverSay: jsonb("never_say").$type<string[]>().notNull().default([]),
+    budgetCents: integer("budget_cents").notNull().default(500000),
+    status: text("status").notNull().default("active"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("campaigns_company_idx").on(table.companyId)]
+);
+
+export const companyPingCache = pgTable("company_ping_cache", {
+  companyId: integer("company_id").primaryKey(),
+  url: text("url").notNull(),
+  isLive: boolean("is_live").notNull().default(false),
+  statusCode: integer("status_code"),
+  statusLabel: text("status_label").notNull().default("Offline"),
+  finalUrl: text("final_url"),
+  pageTitle: text("page_title"),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const voices = pgTable("voices", {

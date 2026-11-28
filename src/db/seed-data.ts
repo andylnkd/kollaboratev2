@@ -31,6 +31,7 @@ export function createSeedStoreData(): LocalStoreData {
   const campaign1: CampaignRecord = {
     id: "cmp_chem_apex01",
     clientToken: "apexflow-chem-q2",
+    companyId: null,
     brandName: "ApexFlow Industrial AI",
     brandUrl: "https://apexflow.industrial",
     industry: "Chemical Plant & Process Automation",

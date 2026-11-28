@@ -98,6 +98,7 @@ function buildMcpServer(reqOrigin: string): McpServer {
       description:
         "Create a new B2B voice distribution campaign with specific pitch style and Do Say / Never Say technical guardrails.",
       inputSchema: {
+        companyId: z.number().int().positive().optional(),
         brandName: z.string(),
         brandUrl: z.string(),
         industry: z.string(),
@@ -114,6 +115,7 @@ function buildMcpServer(reqOrigin: string): McpServer {
       const campaign = await repo.createCampaign({
         id: makeId("cmp"),
         clientToken: makeToken("client", args.brandName),
+        companyId: args.companyId ?? null,
         brandName: args.brandName,
         brandUrl: normalizeUrl(args.brandUrl),
         industry: args.industry,

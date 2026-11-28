@@ -1,4 +1,6 @@
-import { getPgPool } from "@/db";
+import { eq, inArray } from "drizzle-orm";
+import { getDb, getPgPool } from "@/db";
+import { companyPingCache } from "@/db/schema";
 
 export const B2B_CORE_CATEGORIES = [
   "Software",
@@ -129,6 +131,7 @@ export interface ExplorerCompany {
   category: string;
   rank: number | null;
   sources: string[];
+  cachedPing?: PingResult | null;
 }
 
 export interface ExplorerSubClusterStat {
@@ -375,7 +378,36 @@ export async function searchExplorerCompanies(params: {
   }
 
   const total = Number(countRes.rows[0]?.total || 0);
+  const ids = rowsRes.rows.map((r) => Number(r.id)).filter((id) => !Number.isNaN(id));
+  const dbPingMap = new Map<number, PingResult>();
+  const db = getDb();
+  if (db && ids.length > 0) {
+    try {
+      const cachedRows = await db
+        .select()
+        .from(companyPingCache)
+        .where(inArray(companyPingCache.companyId, ids));
+      for (const cr of cachedRows) {
+        dbPingMap.set(cr.companyId, {
+          companyId: cr.companyId,
+          url: cr.url,
+          isLive: cr.isLive,
+          statusCode: cr.statusCode,
+          statusLabel: cr.statusLabel as PingResult["statusLabel"],
+          finalUrl: cr.finalUrl,
+          pageTitle: cr.pageTitle,
+          latencyMs: cr.latencyMs,
+          checkedAt: cr.checkedAt.toISOString(),
+          cached: true,
+        });
+      }
+    } catch {
+      // company_ping_cache not created yet — safe fallback
+    }
+  }
+
   const companies: ExplorerCompany[] = rowsRes.rows.map((r) => {
+    const id = Number(r.id);
     const sources: string[] = [];
     if (r.from_wf) sources.push("Wellfound");
     if (r.from_ph) sources.push("Product Hunt");
@@ -383,7 +415,7 @@ export async function searchExplorerCompanies(params: {
     if (r.from_ios) sources.push("App Store");
     if (r.from_android) sources.push("Play Store");
     return {
-      id: Number(r.id),
+      id,
       name: r.name || "Untitled Company",
       description: r.description || null,
       location: r.location || null,
@@ -391,6 +423,7 @@ export async function searchExplorerCompanies(params: {
       category: r.category,
       rank: r.rank !== null && r.rank !== undefined ? Number(r.rank) : null,
       sources,
+      cachedPing: dbPingMap.get(id) ?? pingCache.get(id)?.result ?? null,
     };
   });
 
@@ -433,10 +466,46 @@ function isSafePublicUrl(rawUrl: string): string | null {
   }
 }
 
-export async function pingCompanyWebsite(companyId: number): Promise<PingResult> {
-  const cached = pingCache.get(companyId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { ...cached.result, cached: true };
+export async function pingCompanyWebsite(
+  companyId: number,
+  forceRefresh = false
+): Promise<PingResult> {
+  if (!forceRefresh) {
+    const memCached = pingCache.get(companyId);
+    if (memCached && memCached.expiresAt > Date.now()) {
+      return { ...memCached.result, cached: true };
+    }
+
+    const db = getDb();
+    if (db) {
+      try {
+        const rows = await db
+          .select()
+          .from(companyPingCache)
+          .where(eq(companyPingCache.companyId, companyId))
+          .limit(1);
+        const row = rows[0];
+        // Reuse DB ping cache for 7 days unless forced
+        if (row && Date.now() - row.checkedAt.getTime() < 7 * 86_400_000) {
+          const result: PingResult = {
+            companyId: row.companyId,
+            url: row.url,
+            isLive: row.isLive,
+            statusCode: row.statusCode,
+            statusLabel: row.statusLabel as PingResult["statusLabel"],
+            finalUrl: row.finalUrl,
+            pageTitle: row.pageTitle,
+            latencyMs: row.latencyMs,
+            checkedAt: row.checkedAt.toISOString(),
+            cached: true,
+          };
+          pingCache.set(companyId, { result, expiresAt: Date.now() + 30 * 60_000 });
+          return result;
+        }
+      } catch {
+        // table not created yet — continue live ping
+      }
+    }
   }
 
   const pool = getPgPool();
@@ -534,5 +603,40 @@ export async function pingCompanyWebsite(companyId: number): Promise<PingResult>
   };
 
   pingCache.set(companyId, { result, expiresAt: Date.now() + 30 * 60_000 });
+
+  const db = getDb();
+  if (db) {
+    try {
+      await db
+        .insert(companyPingCache)
+        .values({
+          companyId: result.companyId,
+          url: result.url,
+          isLive: result.isLive,
+          statusCode: result.statusCode,
+          statusLabel: result.statusLabel,
+          finalUrl: result.finalUrl,
+          pageTitle: result.pageTitle,
+          latencyMs: result.latencyMs,
+          checkedAt: new Date(result.checkedAt),
+        })
+        .onConflictDoUpdate({
+          target: companyPingCache.companyId,
+          set: {
+            url: result.url,
+            isLive: result.isLive,
+            statusCode: result.statusCode,
+            statusLabel: result.statusLabel,
+            finalUrl: result.finalUrl,
+            pageTitle: result.pageTitle,
+            latencyMs: result.latencyMs,
+            checkedAt: new Date(result.checkedAt),
+          },
+        });
+    } catch {
+      // company_ping_cache not yet created — memory cache still holds it
+    }
+  }
+
   return result;
 }

@@ -166,10 +166,10 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     };
   }, [debouncedQuery, selectedCategory, selectedSub, selectedSource, b2bOnly, page]);
 
-  async function pingOne(companyId: number) {
+  async function pingOne(companyId: number, force = false) {
     setPingingIds((prev) => ({ ...prev, [companyId]: true }));
     try {
-      const res = await fetch(`/api/explore/ping?id=${companyId}`);
+      const res = await fetch(`/api/explore/ping?id=${companyId}${force ? "&force=true" : ""}`);
       const json = await res.json();
       if (res.ok && json.companyId) {
         setPings((prev) => ({ ...prev, [companyId]: json }));
@@ -182,7 +182,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
   async function pingVisibleBatch() {
     const targets = data.companies
       .slice(0, 8)
-      .filter((c) => !pings[c.id])
+      .filter((c) => !pings[c.id] && !c.cachedPing)
       .map((c) => c.id);
     if (targets.length === 0) return;
     setBatchPinging(true);
@@ -218,6 +218,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          companyId: previewCompany?.id ?? null,
           brandName: previewCompany?.name || previewAnalysis.brandName,
           brandUrl: previewAnalysis.brandUrl,
           industry: previewCompany?.category || previewAnalysis.industry,
@@ -769,7 +770,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
         ) : (
           <div className="grid-2" style={{ gap: "16px" }}>
             {data.companies.map((company) => {
-              const ping = pings[company.id];
+              const ping = pings[company.id] ?? company.cachedPing ?? null;
               const isPinging = pingingIds[company.id];
               const href = safeHref(company.url);
 
@@ -921,7 +922,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                         className="btn btn-ghost btn-sm"
                         style={{ border: "1px solid var(--border-hairline)", height: "28px", fontSize: "12px" }}
                         disabled={isPinging}
-                        onClick={() => pingOne(company.id)}
+                        onClick={() => pingOne(company.id, Boolean(ping))}
                       >
                         {isPinging ? (
                           <Loader2 size={12} />

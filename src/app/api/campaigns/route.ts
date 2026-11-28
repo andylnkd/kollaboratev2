@@ -5,6 +5,7 @@ import { computeCampaignRoi } from "@/services/operations";
 import { makeId, makeToken, normalizeUrl } from "@/lib/utils";
 
 const createSchema = z.object({
+  companyId: z.number().int().positive().nullable().optional(),
   brandName: z.string().min(2),
   brandUrl: z.string().min(3),
   industry: z.string().min(2),
@@ -50,6 +51,7 @@ export async function POST(req: NextRequest) {
     const campaign = await repo.createCampaign({
       id: makeId("cmp"),
       clientToken: makeToken("client", parsed.data.brandName),
+      companyId: parsed.data.companyId ?? null,
       brandName: parsed.data.brandName.trim(),
       brandUrl: normalizeUrl(parsed.data.brandUrl),
       industry: parsed.data.industry.trim(),
