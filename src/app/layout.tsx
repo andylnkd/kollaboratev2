@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Newsreader, Inter, JetBrains_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
-import { getClerkPublishableKey } from "@/lib/auth";
+import { getClerkPublishableKey, isClerkConfigured } from "@/lib/auth";
 import "./globals.css";
 
 const newsreader = Newsreader({
@@ -39,7 +39,8 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const publishableKey = getClerkPublishableKey();
+  const clerkReady = isClerkConfigured();
+  const publishableKey = clerkReady ? getClerkPublishableKey() : "";
 
   const body = (
     <html
@@ -50,7 +51,7 @@ export default function RootLayout({
     </html>
   );
 
-  if (!publishableKey) {
+  if (!clerkReady || !publishableKey) {
     return body;
   }
 

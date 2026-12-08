@@ -3,32 +3,36 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 
 const defaultClerkMiddleware = clerkMiddleware();
 
-function hasRuntimeClerkKeys(): boolean {
+function hasValidRuntimeClerkKeys(): boolean {
   const runtimeEnv = process.env;
   const publicKeyName = ["NEXT_PUBLIC", "CLERK_PUBLISHABLE_KEY"].join("_");
   const publishableKey = (
     runtimeEnv[publicKeyName] ||
     runtimeEnv["CLERK_PUBLISHABLE_KEY"] ||
     ""
-  )
-    .trim()
-    .replace(/^["']|["']$/g, "");
-  const secretKey = (runtimeEnv["CLERK_SECRET_KEY"] || "")
-    .trim()
-    .replace(/^["']|["']$/g, "");
-  return Boolean(publishableKey && secretKey);
+  ).trim();
+  const secretKey = (runtimeEnv["CLERK_SECRET_KEY"] || "").trim();
+  return (
+    /^pk_(live|test)_[A-Za-z0-9+/=_-]{10,}$/.test(publishableKey) &&
+    /^sk_(live|test)_[A-Za-z0-9+/=_-]{10,}$/.test(secretKey)
+  );
 }
 
 /**
  * Next.js 16 Proxy (replaces middleware.ts).
- * Uses Clerk's standard zero-option clerkMiddleware() whenever runtime Clerk keys
- * are present (never triggering Dynamic Keys / CLERK_ENCRYPTION_KEY requirements).
+ * Validates runtime Clerk keys before delegating to Clerk middleware and fails
+ * safely instead of crashing public routes if a key is missing or malformed.
  */
-export default function proxy(req: NextRequest, event: NextFetchEvent) {
-  if (!hasRuntimeClerkKeys()) {
+export default async function proxy(req: NextRequest, event: NextFetchEvent) {
+  if (!hasValidRuntimeClerkKeys()) {
     return NextResponse.next();
   }
-  return defaultClerkMiddleware(req, event);
+  try {
+    return await defaultClerkMiddleware(req, event);
+  } catch (err) {
+    console.error("[CLERK_PROXY_ERROR]", err);
+    return NextResponse.next();
+  }
 }
 
 export const config = {

@@ -39,7 +39,12 @@ export function getClerkSecretKey(): string {
 }
 
 export function isClerkConfigured(): boolean {
-  return Boolean(getClerkPublishableKey() && getClerkSecretKey());
+  const pub = getClerkPublishableKey();
+  const sec = getClerkSecretKey();
+  return (
+    /^pk_(live|test)_[A-Za-z0-9+/=_-]{10,}$/.test(pub) &&
+    /^sk_(live|test)_[A-Za-z0-9+/=_-]{10,}$/.test(sec)
+  );
 }
 
 export function getOperatorEmails(): string[] {
