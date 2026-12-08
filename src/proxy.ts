@@ -1,9 +1,9 @@
-import { NextFetchEvent, NextMiddleware, NextRequest, NextResponse } from "next/server";
+import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
-let cachedHandler: NextMiddleware | null = null;
+const defaultClerkMiddleware = clerkMiddleware();
 
-function readRuntimeClerkKeys(): { publishableKey: string; secretKey: string } {
+function hasRuntimeClerkKeys(): boolean {
   const runtimeEnv = process.env;
   const publicKeyName = ["NEXT_PUBLIC", "CLERK_PUBLISHABLE_KEY"].join("_");
   const publishableKey = (
@@ -16,23 +16,19 @@ function readRuntimeClerkKeys(): { publishableKey: string; secretKey: string } {
   const secretKey = (runtimeEnv["CLERK_SECRET_KEY"] || "")
     .trim()
     .replace(/^["']|["']$/g, "");
-  return { publishableKey, secretKey };
+  return Boolean(publishableKey && secretKey);
 }
 
 /**
  * Next.js 16 Proxy (replaces middleware.ts).
- * Lazily passes runtime Clerk keys from Docker .env so CI builds never need
- * NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY baked in at build time.
+ * Uses Clerk's standard zero-option clerkMiddleware() whenever runtime Clerk keys
+ * are present (never triggering Dynamic Keys / CLERK_ENCRYPTION_KEY requirements).
  */
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
-  const { publishableKey, secretKey } = readRuntimeClerkKeys();
-  if (!publishableKey || !secretKey) {
+  if (!hasRuntimeClerkKeys()) {
     return NextResponse.next();
   }
-  if (!cachedHandler) {
-    cachedHandler = clerkMiddleware(() => {}, { publishableKey, secretKey });
-  }
-  return cachedHandler(req, event);
+  return defaultClerkMiddleware(req, event);
 }
 
 export const config = {
