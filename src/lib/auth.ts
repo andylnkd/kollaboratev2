@@ -23,13 +23,15 @@ function cleanEnv(value: string | undefined): string {
 }
 
 /**
- * Reads the Clerk publishable key at runtime (bracket access prevents Next.js
- * from statically inlining an empty string during Docker CI builds).
+ * Reads the Clerk publishable key strictly at runtime (dynamic key lookup prevents
+ * Next.js/Turbopack from statically inlining an empty string during Docker CI builds).
  */
 export function getClerkPublishableKey(): string {
-  const fromNextPublic = cleanEnv(process.env["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"]);
+  const runtimeEnv = process.env;
+  const publicKeyName = ["NEXT_PUBLIC", "CLERK_PUBLISHABLE_KEY"].join("_");
+  const fromNextPublic = cleanEnv(runtimeEnv[publicKeyName]);
   if (fromNextPublic) return fromNextPublic;
-  return cleanEnv(process.env["CLERK_PUBLISHABLE_KEY"]);
+  return cleanEnv(runtimeEnv["CLERK_PUBLISHABLE_KEY"]);
 }
 
 export function getClerkSecretKey(): string {

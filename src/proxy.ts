@@ -1,30 +1,38 @@
-import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
+import { NextFetchEvent, NextMiddleware, NextRequest, NextResponse } from "next/server";
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
-const clerkHandler = clerkMiddleware();
+let cachedHandler: NextMiddleware | null = null;
 
-function hasClerkKeys(): boolean {
-  const pub = (
-    process.env["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"] ||
-    process.env["CLERK_PUBLISHABLE_KEY"] ||
+function readRuntimeClerkKeys(): { publishableKey: string; secretKey: string } {
+  const runtimeEnv = process.env;
+  const publicKeyName = ["NEXT_PUBLIC", "CLERK_PUBLISHABLE_KEY"].join("_");
+  const publishableKey = (
+    runtimeEnv[publicKeyName] ||
+    runtimeEnv["CLERK_PUBLISHABLE_KEY"] ||
     ""
   )
     .trim()
     .replace(/^["']|["']$/g, "");
-  const sec = (process.env["CLERK_SECRET_KEY"] || "").trim().replace(/^["']|["']$/g, "");
-  return Boolean(pub && sec);
+  const secretKey = (runtimeEnv["CLERK_SECRET_KEY"] || "")
+    .trim()
+    .replace(/^["']|["']$/g, "");
+  return { publishableKey, secretKey };
 }
 
 /**
  * Next.js 16 Proxy (replaces middleware.ts).
- * Attaches Clerk session context across pages and API routes whenever Clerk keys
- * are configured, while leaving route-level authorization close to each page/API.
+ * Lazily passes runtime Clerk keys from Docker .env so CI builds never need
+ * NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY baked in at build time.
  */
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
-  if (!hasClerkKeys()) {
+  const { publishableKey, secretKey } = readRuntimeClerkKeys();
+  if (!publishableKey || !secretKey) {
     return NextResponse.next();
   }
-  return clerkHandler(req, event);
+  if (!cachedHandler) {
+    cachedHandler = clerkMiddleware(() => {}, { publishableKey, secretKey });
+  }
+  return cachedHandler(req, event);
 }
 
 export const config = {
