@@ -31,11 +31,11 @@ export default function HomePage() {
                     Preview Your Strategy
                     <ArrowRight size={15} />
                   </Link>
-                  <Link href="/d/apexflow-alex-controls" className="btn btn-secondary">
-                    Inspect Live Deal Room
+                  <Link href="/explore" className="btn btn-secondary">
+                    Explore 48,763 Companies
                   </Link>
-                  <Link href="/ops" className="btn btn-ghost">
-                    Open Operator Desk
+                  <Link href="/blog" className="btn btn-ghost">
+                    Read Field Notes
                   </Link>
                 </div>
               </div>
@@ -298,10 +298,10 @@ export default function HomePage() {
             </strong>{" "}
             · Verified B2B Distribution Infrastructure
           </div>
-          <div style={{ display: "flex", gap: "18px" }}>
-            <Link href="/ops">Operator Desk</Link>
-            <Link href="/c/apexflow-chem-q2">Sample Client Portal</Link>
-            <Link href="/d/apexflow-alex-controls">Sample Deal Room</Link>
+          <div style={{ display: "flex", gap: "18px", flexWrap: "wrap" }}>
+            <Link href="/explore">Explore 48k</Link>
+            <Link href="/blog">Field Notes</Link>
+            <Link href="/sign-in">Client Sign In</Link>
             <Link href="/api/mcp">MCP Manifest</Link>
           </div>
         </div>

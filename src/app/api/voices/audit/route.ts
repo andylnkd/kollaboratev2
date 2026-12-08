@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { runVoiceVerificationAudit } from "@/services/verification";
 import { repo } from "@/db/repository";
+import { requireOperatorApi } from "@/lib/auth";
 
 const schema = z.object({
   channelUrl: z.string().min(3),
@@ -11,12 +12,18 @@ const schema = z.object({
   platform: z.enum(["youtube", "newsletter", "podcast", "linkedin"]).default("youtube"),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authCheck = await requireOperatorApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   const voices = await repo.listVoices();
   return NextResponse.json({ voices });
 }
 
 export async function POST(req: NextRequest) {
+  const authCheck = await requireOperatorApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const body = await req.json();
     const parsed = schema.safeParse(body);

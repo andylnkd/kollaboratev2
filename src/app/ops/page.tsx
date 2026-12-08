@@ -1,11 +1,14 @@
 import Navbar from "@/components/Navbar";
 import OpsWorkspace from "@/components/OpsWorkspace";
 import { getStorageMode, repo } from "@/db/repository";
+import { requireOperatorPage } from "@/lib/auth";
 import { computeCampaignRoi, computeFollowUpQueue } from "@/services/operations";
 
 export const dynamic = "force-dynamic";
 
 export default async function OpsPage() {
+  await requireOperatorPage("/ops");
+
   const [campaigns, voices, deals, leads] = await Promise.all([
     repo.listCampaigns(),
     repo.listVoices(),

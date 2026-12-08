@@ -119,6 +119,7 @@ export interface ExplorerSummary {
     appStore: number;
     facebookAds: number;
   };
+  liveVerifiedCount: number;
   queryTimeMs: number;
 }
 
@@ -172,6 +173,7 @@ function buildWhereClause(params: {
   subCategory?: string;
   source?: string;
   b2bOnly?: boolean;
+  liveOnly?: boolean;
 }) {
   const conditions: string[] = [];
   const values: unknown[] = [];
@@ -217,6 +219,12 @@ function buildWhereClause(params: {
     else if (params.source === "play_store") conditions.push(`play_store_id IS NOT NULL`);
   }
 
+  if (params.liveOnly) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM public.company_ping_cache p WHERE p.company_id = public.company_master.id AND p.is_live = true)`
+    );
+  }
+
   return {
     whereSql: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
     values,
@@ -227,6 +235,7 @@ export async function getExplorerSummary(params: {
   q?: string;
   b2bOnly?: boolean;
   source?: string;
+  liveOnly?: boolean;
 }): Promise<ExplorerSummary> {
   const pool = getPgPool();
   if (!pool) {
@@ -238,9 +247,10 @@ export async function getExplorerSummary(params: {
     q: params.q,
     b2bOnly: params.b2bOnly,
     source: params.source,
+    liveOnly: params.liveOnly,
   });
 
-  const [catRes, srcRes, totalRes] = await Promise.all([
+  const [catRes, srcRes, totalRes, liveRes] = await Promise.all([
     pool.query(
       `SELECT coalesce(category::text, 'Uncategorized') AS category, count(*)::int AS count
        FROM public.company_master
@@ -262,6 +272,9 @@ export async function getExplorerSummary(params: {
       values
     ),
     pool.query(`SELECT count(*)::int AS n FROM public.company_master`),
+    pool
+      .query(`SELECT count(*)::int AS n FROM public.company_ping_cache WHERE is_live = true`)
+      .catch(() => ({ rows: [{ n: 0 }] })),
   ]);
 
   const b2bSet = new Set<string>(B2B_CORE_CATEGORIES);
@@ -283,6 +296,7 @@ export async function getExplorerSummary(params: {
       appStore: Number(s.app_store || 0),
       facebookAds: Number(s.facebook_ads || 0),
     },
+    liveVerifiedCount: Number(liveRes.rows[0]?.n || 0),
     queryTimeMs: Date.now() - t0,
   };
 }
@@ -293,6 +307,7 @@ export async function searchExplorerCompanies(params: {
   subCategory?: string;
   source?: string;
   b2bOnly?: boolean;
+  liveOnly?: boolean;
   page?: number;
   limit?: number;
 }): Promise<ExplorerCompaniesResponse> {
@@ -303,7 +318,7 @@ export async function searchExplorerCompanies(params: {
 
   const t0 = Date.now();
   const page = Math.max(1, params.page || 1);
-  const limit = Math.min(48, Math.max(6, params.limit || 24));
+  const limit = Math.min(48, Math.max(1, params.limit || 24));
   const offset = (page - 1) * limit;
 
   const { whereSql, values } = buildWhereClause({
@@ -312,6 +327,7 @@ export async function searchExplorerCompanies(params: {
     subCategory: params.subCategory,
     source: params.source,
     b2bOnly: params.b2bOnly,
+    liveOnly: params.liveOnly,
   });
 
   const listValues = [...values, limit, offset];
@@ -354,6 +370,7 @@ export async function searchExplorerCompanies(params: {
       category: params.category,
       source: params.source,
       b2bOnly: params.b2bOnly,
+      liveOnly: params.liveOnly,
     });
 
     const filterSelects = defs.map((def, i) => {

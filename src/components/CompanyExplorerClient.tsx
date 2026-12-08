@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -12,6 +13,7 @@ import {
   Globe,
   Layers,
   Loader2,
+  Lock,
   MapPin,
   Search,
   Sparkles,
@@ -28,6 +30,9 @@ import type { BrandAnalysisResult } from "@/services/analyzer";
 interface Props {
   initialSummary: ExplorerSummary;
   initialData: ExplorerCompaniesResponse;
+  isAuthenticated: boolean;
+  isOperator: boolean;
+  isPaid: boolean;
 }
 
 const QUICK_SEARCHES = [
@@ -64,14 +69,21 @@ function safeHref(rawUrl: string): string {
   return /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
 }
 
-export default function CompanyExplorerClient({ initialSummary, initialData }: Props) {
+export default function CompanyExplorerClient({
+  initialSummary,
+  initialData,
+  isAuthenticated,
+  isOperator,
+  isPaid,
+}: Props) {
   const router = useRouter();
   const [summary, setSummary] = useState<ExplorerSummary>(initialSummary);
   const [data, setData] = useState<ExplorerCompaniesResponse>(initialData);
 
   const [queryInput, setQueryInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [b2bOnly, setB2bOnly] = useState(true);
+  const [b2bOnly, setB2bOnly] = useState(false);
+  const [liveOnly, setLiveOnly] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedSub, setSelectedSub] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<string>("all");
@@ -79,6 +91,8 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
 
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [authGateReason, setAuthGateReason] = useState<string | null>(null);
+  const [paywallReason, setPaywallReason] = useState<string | null>(null);
   const [pings, setPings] = useState<Record<number, PingResult>>({});
   const [pingingIds, setPingingIds] = useState<Record<number, boolean>>({});
   const [batchPinging, setBatchPinging] = useState(false);
@@ -91,26 +105,40 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
 
   const firstLoadRef = useRef(true);
 
-  // Debounce free-text search
+  function promptAuthGate(reason: string) {
+    setAuthGateReason(reason);
+  }
+
+  // Debounce free-text search (signed-in only)
   useEffect(() => {
+    if (!isAuthenticated) return;
     const t = setTimeout(() => {
       setDebouncedQuery(queryInput.trim());
       setPage(1);
     }, 240);
     return () => clearTimeout(t);
-  }, [queryInput]);
+  }, [queryInput, isAuthenticated]);
 
-  // Fetch summary whenever query / b2bOnly / source changes
+  // Fetch summary whenever query / b2bOnly / source / liveOnly changes
   useEffect(() => {
     if (firstLoadRef.current) return;
     let active = true;
     const sp = new URLSearchParams();
-    if (debouncedQuery) sp.set("q", debouncedQuery);
+    if (isAuthenticated && debouncedQuery) sp.set("q", debouncedQuery);
     if (b2bOnly) sp.set("b2bOnly", "true");
-    if (selectedSource !== "all") sp.set("source", selectedSource);
+    if (isAuthenticated && liveOnly) sp.set("liveOnly", "true");
+    if (isAuthenticated && selectedSource !== "all") sp.set("source", selectedSource);
 
     fetch(`/api/explore/summary?${sp.toString()}`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (r.status === 401) {
+          if (active) {
+            setAuthGateReason("Sign in free to search and filter across 48,763 companies.");
+          }
+          return null;
+        }
+        return r.json();
+      })
       .then((res) => {
         if (active && res && Array.isArray(res.categories)) {
           setSummary(res);
@@ -124,7 +152,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     return () => {
       active = false;
     };
-  }, [debouncedQuery, b2bOnly, selectedSource]);
+  }, [debouncedQuery, b2bOnly, liveOnly, selectedSource, isAuthenticated]);
 
   // Fetch paginated companies + sub-category counts
   useEffect(() => {
@@ -136,16 +164,25 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     setLoading(true);
     setFetchError(null);
     const sp = new URLSearchParams();
-    if (debouncedQuery) sp.set("q", debouncedQuery);
+    if (isAuthenticated && debouncedQuery) sp.set("q", debouncedQuery);
     if (selectedCategory !== "all") sp.set("category", selectedCategory);
-    if (selectedSub !== "all") sp.set("sub", selectedSub);
-    if (selectedSource !== "all") sp.set("source", selectedSource);
+    if (isAuthenticated && selectedSub !== "all") sp.set("sub", selectedSub);
+    if (isAuthenticated && selectedSource !== "all") sp.set("source", selectedSource);
     if (b2bOnly) sp.set("b2bOnly", "true");
-    sp.set("page", String(page));
-    sp.set("limit", "24");
+    if (isAuthenticated && liveOnly) sp.set("liveOnly", "true");
+    sp.set("page", String(isAuthenticated ? page : 1));
+    sp.set("limit", String(isAuthenticated ? 24 : 4));
 
     fetch(`/api/explore/companies?${sp.toString()}`)
       .then((r) => {
+        if (r.status === 401) {
+          if (active) {
+            setAuthGateReason(
+              "Create a free Brand account to search, filter, and paginate all 48,763 companies."
+            );
+          }
+          return null;
+        }
         if (!r.ok) throw new Error("API error");
         return r.json();
       })
@@ -164,12 +201,20 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     return () => {
       active = false;
     };
-  }, [debouncedQuery, selectedCategory, selectedSub, selectedSource, b2bOnly, page]);
+  }, [debouncedQuery, selectedCategory, selectedSub, selectedSource, b2bOnly, liveOnly, page, isAuthenticated]);
 
   async function pingOne(companyId: number, force = false) {
+    if (!isAuthenticated) {
+      promptAuthGate("Sign in free to run live website availability checks.");
+      return;
+    }
     setPingingIds((prev) => ({ ...prev, [companyId]: true }));
     try {
       const res = await fetch(`/api/explore/ping?id=${companyId}${force ? "&force=true" : ""}`);
+      if (res.status === 401) {
+        promptAuthGate("Sign in free to run live website availability checks.");
+        return;
+      }
       const json = await res.json();
       if (res.ok && json.companyId) {
         setPings((prev) => ({ ...prev, [companyId]: json }));
@@ -180,6 +225,16 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
   }
 
   async function pingVisibleBatch() {
+    if (!isAuthenticated) {
+      promptAuthGate("Sign in free to verify whether company websites are still active.");
+      return;
+    }
+    if (!isPaid) {
+      setPaywallReason(
+        "Batch liveness checks (8 sites at once) are included in the Kollaborate Pilot & Pro plans. Free accounts can still check sites individually."
+      );
+      return;
+    }
     const targets = data.companies
       .slice(0, 8)
       .filter((c) => !pings[c.id] && !c.cachedPing)
@@ -191,6 +246,12 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
   }
 
   async function openPitchPreview(company: ExplorerCompany) {
+    if (!isAuthenticated) {
+      promptAuthGate(
+        `Sign in free to generate an instant B2B YouTube pitch strategy for ${company.name}.`
+      );
+      return;
+    }
     setPreviewCompany(company);
     setPreviewAnalysis(null);
     setPreviewLoading(true);
@@ -211,7 +272,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
   }
 
   async function launchCampaignFromPreview() {
-    if (!previewAnalysis) return;
+    if (!previewAnalysis || !isOperator) return;
     setCreatingCampaign(true);
     try {
       const res = await fetch("/api/campaigns", {
@@ -257,6 +318,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
     setSelectedCategory("all");
     setSelectedSub("all");
     setSelectedSource("all");
+    setLiveOnly(false);
     setPage(1);
   }
 
@@ -275,19 +337,19 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
         }}
       >
         <div>
-          <span className="kicker">Live Hetzner PostgreSQL 16 · Company Atlas</span>
-          <h1 style={{ fontSize: "38px", marginTop: "6px", lineHeight: 1.1 }}>
+          <span className="kicker">Live B2B &amp; Startup Directory · Company Atlas</span>
+          <h1 style={{ fontSize: "clamp(28px, 4vw, 38px)", marginTop: "6px", lineHeight: 1.1 }}>
             Explore {summary.totalCatalog.toLocaleString()} indexed companies
           </h1>
           <p style={{ margin: "8px 0 0", color: "var(--ink-secondary)", maxWidth: "680px" }}>
-            Click any sector to expand sub-categories, search across names and descriptions in real
-            time, verify whether sites are still active, and jump straight into a B2B pitch brief.
+            Browse all {summary.totalCatalog.toLocaleString()} companies by sector, filter to
+            verified active sites, and generate instant B2B YouTube pitch angles.
           </p>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <span className="badge badge-verified">
-            <Database size={12} /> Live `company_master` ({data.queryTimeMs}ms)
+            <Database size={12} /> Live Atlas · {data.queryTimeMs}ms
           </span>
           <label
             style={{
@@ -315,8 +377,131 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
             />
             B2B &amp; Industrial Focus
           </label>
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              fontSize: "13px",
+              padding: "6px 12px",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--border-strong)",
+              background: liveOnly ? "var(--bg-tint)" : "var(--bg-surface)",
+              cursor: "pointer",
+              fontWeight: 500,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={liveOnly}
+              onChange={(e) => {
+                if (!isAuthenticated) {
+                  promptAuthGate("Sign in free to filter to verified live websites.");
+                  return;
+                }
+                setLiveOnly(e.target.checked);
+                setPage(1);
+              }}
+            />
+            Live Only
+            {summary.liveVerifiedCount > 0 && (
+              <span className="font-mono" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
+                ({summary.liveVerifiedCount.toLocaleString()})
+              </span>
+            )}
+          </label>
         </div>
       </section>
+
+      {/* Inline Freemium Auth Gate Banner */}
+      {!isAuthenticated && authGateReason && (
+        <section
+          className="sheet"
+          style={{
+            padding: "18px 22px",
+            borderColor: "var(--accent-forest)",
+            background: "var(--bg-tint)",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "14px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", maxWidth: "620px" }}>
+            <Lock size={16} color="#14532D" style={{ marginTop: "3px", flexShrink: 0 }} />
+            <div>
+              <strong style={{ fontSize: "14px", color: "var(--ink-primary)" }}>
+                {authGateReason}
+              </strong>
+              <p style={{ margin: "3px 0 0", fontSize: "13px", color: "var(--ink-secondary)" }}>
+                Public visitors see the sector Atlas and a 4-company preview. A free Brand account
+                unlocks full search, pagination, individual live checks, and B2B pitch briefs.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <Link href="/sign-up?redirect_url=/explore" className="btn btn-primary btn-sm">
+              Create Free Account <ArrowRight size={13} />
+            </Link>
+            <Link href="/sign-in?redirect_url=/explore" className="btn btn-secondary btn-sm">
+              Sign In
+            </Link>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Dismiss notice"
+              onClick={() => setAuthGateReason(null)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Inline Pilot / Pro Soft Paywall Banner (Signed-in Free accounts) */}
+      {isAuthenticated && !isPaid && paywallReason && (
+        <section
+          className="sheet"
+          style={{
+            padding: "18px 22px",
+            borderColor: "#d9b474",
+            background: "var(--bg-warn)",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "14px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", maxWidth: "620px" }}>
+            <Lock size={16} color="#A15C07" style={{ marginTop: "3px", flexShrink: 0 }} />
+            <div>
+              <strong style={{ fontSize: "14px", color: "var(--ink-primary)" }}>
+                Pilot &amp; Pro Plan Feature
+              </strong>
+              <p style={{ margin: "3px 0 0", fontSize: "13px", color: "var(--ink-secondary)" }}>
+                {paywallReason}
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <Link href="/app" className="btn btn-primary btn-sm">
+              Upgrade to Distribution Pilot <ArrowRight size={13} />
+            </Link>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Dismiss notice"
+              onClick={() => setPaywallReason(null)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Search Bar & Source Filters */}
       <section className="sheet" style={{ padding: "20px 22px", display: "grid", gap: "14px" }}>
@@ -332,8 +517,23 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
               className="input"
               style={{ paddingLeft: "36px", paddingRight: "34px", height: "42px" }}
               value={queryInput}
-              onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Free-text search across 48,763 names, descriptions & URLs (e.g. robotics, chemical, drone, erp)..."
+              onFocus={() => {
+                if (!isAuthenticated) {
+                  promptAuthGate("Sign in free to search across all 48,763 company names, descriptions & URLs.");
+                }
+              }}
+              onChange={(e) => {
+                if (!isAuthenticated) {
+                  promptAuthGate("Sign in free to search across all 48,763 company names, descriptions & URLs.");
+                  return;
+                }
+                setQueryInput(e.target.value);
+              }}
+              placeholder={
+                isAuthenticated
+                  ? "Free-text search across 48,763 names, descriptions & URLs (e.g. robotics, chemical, drone, erp)..."
+                  : "Sign in free to search across 48,763 names, descriptions & URLs..."
+              }
             />
             {queryInput && (
               <button
@@ -357,7 +557,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
             )}
           </div>
 
-          {(debouncedQuery || selectedCategory !== "all" || selectedSource !== "all") && (
+          {(debouncedQuery || selectedCategory !== "all" || selectedSource !== "all" || liveOnly) && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={resetAll}>
               Reset Filters
             </button>
@@ -389,7 +589,13 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                   background: debouncedQuery === term ? "var(--bg-tint)" : "transparent",
                   color: debouncedQuery === term ? "var(--accent-forest)" : "var(--ink-secondary)",
                 }}
-                onClick={() => setQueryInput(term)}
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    promptAuthGate(`Sign in free to search "${term}" across all 48,763 companies.`);
+                    return;
+                  }
+                  setQueryInput(term);
+                }}
               >
                 {term}
               </button>
@@ -412,6 +618,10 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                   key={src.key}
                   type="button"
                   onClick={() => {
+                    if (!isAuthenticated && src.key !== "all") {
+                      promptAuthGate(`Sign in free to filter by ${src.label} companies.`);
+                      return;
+                    }
                     setSelectedSource(src.key);
                     setPage(1);
                   }}
@@ -449,7 +659,9 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <Layers size={16} color="#14532D" />
-            <span className="kicker">Visual Category Atlas — Click Any Sector to Expand Sub-Categories</span>
+            <span className="kicker">
+              Visual Category Atlas — Click Any Sector to Filter
+            </span>
           </div>
           <span className="font-mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
             {summary.totalMatches.toLocaleString()} matching companies across{" "}
@@ -457,17 +669,16 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
           </span>
         </div>
 
-        {/* Proportional Sector Grid */}
+        {/* Proportional Sector Grid (wider minmax + minWidth:0 prevents long label overflow) */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(215px, 1fr))",
             gap: "10px",
           }}
         >
           {summary.categories.map((cat) => {
             const isSelected = selectedCategory === cat.category;
-            // Log-scaled visual width so niche industrial sectors (250–700) stay clearly legible next to Software (17k)
             const relPct = Math.max(
               10,
               Math.round((Math.log10(cat.count + 1) / Math.log10(maxCatCount + 1)) * 100)
@@ -489,10 +700,21 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                   transition: "all 0.14s ease",
                   display: "grid",
                   gap: "8px",
+                  minWidth: 0,
+                  overflow: "hidden",
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    gap: "10px",
+                    minWidth: 0,
+                  }}
+                >
                   <span
+                    title={cat.category}
                     style={{
                       fontSize: "13px",
                       fontWeight: 600,
@@ -500,6 +722,8 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
+                      minWidth: 0,
+                      flex: "1 1 auto",
                     }}
                   >
                     {cat.category}
@@ -566,7 +790,7 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                 <p style={{ margin: "2px 0 0", fontSize: "13px", color: "var(--ink-secondary)" }}>
                   {data.subClusters.length > 0
                     ? "Drill into a live sub-category cluster below, or browse all companies in this sector:"
-                    : "Showing all companies in this sector:"}
+                    : "Showing companies in this sector:"}
                 </p>
               </div>
               <button
@@ -613,6 +837,12 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                       key={sub.id}
                       type="button"
                       onClick={() => {
+                        if (!isAuthenticated) {
+                          promptAuthGate(
+                            `Sign in free to drill into the "${sub.label}" sub-cluster.`
+                          );
+                          return;
+                        }
                         setSelectedSub(active ? "all" : sub.id);
                         setPage(1);
                       }}
@@ -699,15 +929,22 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                 </div>
               </div>
               <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={creatingCampaign}
-                  onClick={launchCampaignFromPreview}
-                >
-                  {creatingCampaign ? "Creating Campaign..." : "Turn Into Live Campaign in Ops Desk"}
-                  <ArrowRight size={14} />
-                </button>
+                {isOperator ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={creatingCampaign}
+                    onClick={launchCampaignFromPreview}
+                  >
+                    {creatingCampaign ? "Creating Campaign..." : "Turn Into Live Campaign in Ops Desk"}
+                    <ArrowRight size={14} />
+                  </button>
+                ) : (
+                  <Link href="/#start" className="btn btn-primary btn-sm">
+                    Request Verified YouTube Shortlist for {previewCompany.name}
+                    <ArrowRight size={14} />
+                  </Link>
+                )}
               </div>
             </div>
           ) : null}
@@ -732,8 +969,9 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
               {debouncedQuery ? ` matching “${debouncedQuery}”` : ""}
             </h2>
             <p className="font-mono" style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--ink-muted)" }}>
-              Showing {data.companies.length} of {data.total.toLocaleString()} results · Page{" "}
-              {data.page} of {data.totalPages.toLocaleString()}
+              {isAuthenticated
+                ? `Showing ${data.companies.length} of ${data.total.toLocaleString()} results · Page ${data.page} of ${data.totalPages.toLocaleString()}`
+                : `Previewing first ${data.companies.length} of ${data.total.toLocaleString()} indexed companies · Sign in free for full access`}
             </p>
           </div>
 
@@ -749,7 +987,24 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
               </>
             ) : (
               <>
-                <Activity size={13} /> Check Top 8 Still Active
+                {isAuthenticated && isPaid ? <Activity size={13} /> : <Lock size={13} />} Check Top
+                8 Still Active
+                {isAuthenticated && !isPaid && (
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: "10px",
+                      textTransform: "uppercase",
+                      padding: "1px 5px",
+                      borderRadius: "4px",
+                      background: "var(--bg-warn)",
+                      color: "var(--accent-amber)",
+                      border: "1px solid #ecd29c",
+                    }}
+                  >
+                    Pilot
+                  </span>
+                )}
               </>
             )}
           </button>
@@ -758,13 +1013,13 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
         {/* Company Cards Grid */}
         {loading ? (
           <div className="sheet" style={{ padding: "40px", textAlign: "center", color: "var(--ink-muted)" }}>
-            <Loader2 size={20} /> Querying Hetzner PostgreSQL...
+            <Loader2 size={20} /> Querying Company Atlas...
           </div>
         ) : data.companies.length === 0 ? (
           <div className="sheet" style={{ padding: "36px", textAlign: "center" }}>
             <h3 style={{ fontSize: "20px" }}>No matching companies</h3>
             <p style={{ color: "var(--ink-secondary)", fontSize: "14px" }}>
-              Try a broader keyword or clear the active category/source filter.
+              Try a broader keyword or clear the active category/source/Live Only filter.
             </p>
           </div>
         ) : (
@@ -841,7 +1096,9 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                         </div>
                       </div>
 
-                      <span className="badge">{company.category}</span>
+                      <span className="badge" style={{ flexShrink: 0 }}>
+                        {company.category}
+                      </span>
                     </div>
 
                     <p
@@ -928,7 +1185,8 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                           <Loader2 size={12} />
                         ) : (
                           <>
-                            <Globe size={12} /> {ping ? "Re-check" : "Check Live"}
+                            {isAuthenticated ? <Globe size={12} /> : <Lock size={11} />}{" "}
+                            {ping ? "Re-check" : "Check Live"}
                           </>
                         )}
                       </button>
@@ -938,7 +1196,8 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
                         style={{ height: "28px", fontSize: "12px" }}
                         onClick={() => openPitchPreview(company)}
                       >
-                        <Sparkles size={12} /> Pitch Strategy
+                        {isAuthenticated ? <Sparkles size={12} /> : <Lock size={11} />} Pitch
+                        Strategy
                       </button>
                     </div>
                   </div>
@@ -948,35 +1207,159 @@ export default function CompanyExplorerClient({ initialSummary, initialData }: P
           </div>
         )}
 
-        {/* Pagination */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            paddingTop: "8px",
-          }}
-        >
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={page <= 1 || loading}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+        {/* Pagination (Authenticated) OR Option A Conversion Banner (Public Teaser) */}
+        {isAuthenticated ? (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              paddingTop: "8px",
+            }}
           >
-            <ChevronLeft size={14} /> Previous
-          </button>
-          <span className="font-mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
-            Page {data.page} / {data.totalPages.toLocaleString()}
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={page >= data.totalPages || loading}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next <ChevronRight size={14} />
-          </button>
-        </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft size={14} /> Previous
+            </button>
+            <span className="font-mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
+              Page {data.page} / {data.totalPages.toLocaleString()}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={page >= data.totalPages || loading}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next <ChevronRight size={14} />
+            </button>
+          </div>
+        ) : (
+          <div style={{ position: "relative", marginTop: "4px" }}>
+            {/* Blurred Ghost Preview Row (signals locked records right beneath the 4 crisp sample cards) */}
+            <div
+              aria-hidden="true"
+              className="grid-2"
+              style={{
+                gap: "16px",
+                filter: "blur(6px)",
+                opacity: 0.48,
+                pointerEvents: "none",
+                userSelect: "none",
+              }}
+            >
+              {[
+                {
+                  name: "Industrial Telemetry Systems",
+                  domain: "locked-company-record.io",
+                  cat: selectedCategory === "all" ? "Manufacturing" : selectedCategory,
+                  desc: "Automated PLC anomaly detection, edge sensor monitoring, and enterprise predictive maintenance workflows for mid-market plants.",
+                },
+                {
+                  name: "Autonomous Field Operations",
+                  domain: "locked-company-record.com",
+                  cat: selectedCategory === "all" ? "Software" : selectedCategory,
+                  desc: "B2B workflow orchestration and verified technical distribution software serving operations leaders across North America.",
+                },
+              ].map((ghost, i) => (
+                <article
+                  key={i}
+                  className="sheet"
+                  style={{
+                    padding: "20px",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    minHeight: "190px",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+                      <div>
+                        <div style={{ fontSize: "19px", fontFamily: "var(--font-serif)", fontWeight: 500 }}>
+                          {ghost.name}
+                        </div>
+                        <div className="font-mono" style={{ fontSize: "11.5px", color: "var(--accent-forest)" }}>
+                          {ghost.domain}
+                        </div>
+                      </div>
+                      <span className="badge">{ghost.cat}</span>
+                    </div>
+                    <p style={{ margin: "10px 0 0", fontSize: "13.5px", color: "var(--ink-secondary)" }}>
+                      {ghost.desc}
+                    </p>
+                  </div>
+                  <div
+                    style={{
+                      paddingTop: "10px",
+                      borderTop: "1px solid var(--border-hairline)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span className="badge badge-verified">Wellfound</span>
+                    <span className="btn btn-secondary btn-sm" style={{ height: "28px", fontSize: "12px" }}>
+                      Pitch Strategy
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {/* Frosted Gradient + Centered Editorial Sign-Up Wall */}
+            <div
+              style={{
+                position: "absolute",
+                inset: "-8px 0 0 0",
+                background:
+                  "linear-gradient(180deg, rgba(250,249,246,0.22) 0%, rgba(250,249,246,0.88) 42%, rgba(250,249,246,0.98) 100%)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "16px",
+              }}
+            >
+              <div
+                className="sheet"
+                style={{
+                  padding: "26px 30px",
+                  maxWidth: "560px",
+                  width: "100%",
+                  textAlign: "center",
+                  borderColor: "var(--accent-forest)",
+                  boxShadow: "0 16px 40px -16px rgba(20, 20, 19, 0.16)",
+                  display: "grid",
+                  gap: "10px",
+                  justifyItems: "center",
+                }}
+              >
+                <span className="badge badge-verified">
+                  <Lock size={11} /> Previewing 4 of {data.total.toLocaleString()} Companies
+                </span>
+                <h3 style={{ fontSize: "24px", lineHeight: 1.2 }}>
+                  Sign in free to unlock all {data.total.toLocaleString()} companies
+                </h3>
+                <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink-secondary)", maxWidth: "460px" }}>
+                  Create a free Brand account for full keyword search, sub-sector filters, live
+                  website checks, and instant B2B YouTube pitch angles. Upgrade to a Pilot anytime
+                  for bulk verification and vetted creator shortlists.
+                </p>
+                <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "center", marginTop: "6px" }}>
+                  <Link href="/sign-up?redirect_url=/explore" className="btn btn-primary btn-sm">
+                    Create Free Brand Account <ArrowRight size={13} />
+                  </Link>
+                  <Link href="/sign-in?redirect_url=/explore" className="btn btn-secondary btn-sm">
+                    Sign In
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

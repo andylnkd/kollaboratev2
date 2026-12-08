@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createDealWithContract } from "@/services/operations";
 import { repo } from "@/db/repository";
+import { requireOperatorApi } from "@/lib/auth";
 
 const createDealSchema = z.object({
   campaignId: z.string().min(1),
@@ -22,12 +23,18 @@ const createDealSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const authCheck = await requireOperatorApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   const campaignId = req.nextUrl.searchParams.get("campaignId") || undefined;
   const deals = await repo.listDeals(campaignId);
   return NextResponse.json({ deals });
 }
 
 export async function POST(req: NextRequest) {
+  const authCheck = await requireOperatorApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const body = await req.json();
     const parsed = createDealSchema.safeParse(body);

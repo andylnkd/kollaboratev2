@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Newsreader, Inter, JetBrains_Mono } from "next/font/google";
+import { ClerkProvider } from "@clerk/nextjs";
+import { getClerkPublishableKey } from "@/lib/auth";
 import "./globals.css";
 
 const newsreader = Newsreader({
@@ -24,6 +26,8 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "500"],
 });
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Kollaborate — Verified B2B Distribution Through Trusted Industry Voices",
   description:
@@ -35,12 +39,36 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return (
+  const publishableKey = getClerkPublishableKey();
+
+  const body = (
     <html
       lang="en"
       className={`${newsreader.variable} ${inter.variable} ${jetbrainsMono.variable}`}
     >
       <body>{children}</body>
     </html>
+  );
+
+  if (!publishableKey) {
+    return body;
+  }
+
+  return (
+    <ClerkProvider
+      publishableKey={publishableKey}
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      afterSignOutUrl="/"
+      appearance={{
+        variables: {
+          colorPrimary: "#14532d",
+          colorBackground: "#ffffff",
+          borderRadius: "6px",
+        },
+      }}
+    >
+      {body}
+    </ClerkProvider>
   );
 }

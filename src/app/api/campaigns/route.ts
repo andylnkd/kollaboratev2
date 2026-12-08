@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { repo } from "@/db/repository";
+import { requireOperatorApi } from "@/lib/auth";
 import { computeCampaignRoi } from "@/services/operations";
 import { makeId, makeToken, normalizeUrl } from "@/lib/utils";
 
@@ -18,7 +19,10 @@ const createSchema = z.object({
   budgetCents: z.number().int().positive().default(500000),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authCheck = await requireOperatorApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const campaigns = await repo.listCampaigns();
     const allDeals = await repo.listDeals();
@@ -38,6 +42,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authCheck = await requireOperatorApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const body = await req.json();
     const parsed = createSchema.safeParse(body);

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { repo } from "@/db/repository";
+import { requireOperatorApi } from "@/lib/auth";
 import type { DealStage } from "@/db/schema";
+
+const OPERATOR_ONLY_ACTIONS = new Set(["update_stage", "factual_review", "log_followup"]);
 
 const patchSchema = z.discriminatedUnion("action", [
   z.object({
@@ -83,6 +86,12 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+
+    if (OPERATOR_ONLY_ACTIONS.has(data.action)) {
+      const authCheck = await requireOperatorApi(req);
+      if (!authCheck.ok) return authCheck.response;
+    }
+
     const now = new Date();
 
     if (data.action === "update_stage") {

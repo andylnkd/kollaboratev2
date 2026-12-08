@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireSignedInApi } from "@/lib/auth";
 import { pingCompanyWebsite } from "@/services/explorer";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const authCheck = await requireSignedInApi(req);
+  if (!authCheck.ok) return authCheck.response;
+
   try {
     const rawId = req.nextUrl.searchParams.get("id");
     const companyId = Number(rawId);

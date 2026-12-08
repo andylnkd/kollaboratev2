@@ -1,6 +1,7 @@
 import Navbar from "@/components/Navbar";
 import CompanyExplorerClient from "@/components/CompanyExplorerClient";
 import { isDatabaseConfigured } from "@/db";
+import { getCurrentViewer } from "@/lib/auth";
 import { getExplorerSummary, searchExplorerCompanies } from "@/services/explorer";
 
 export const dynamic = "force-dynamic";
@@ -24,16 +25,26 @@ export default async function ExplorePage() {
     );
   }
 
+  const viewer = await getCurrentViewer();
+  const initialLimit = viewer.isAuthenticated ? 24 : 4;
+
+  // Default to full 48,763-company catalog (b2bOnly=false) with B2B Focus as a 1-click toggle
   const [initialSummary, initialData] = await Promise.all([
-    getExplorerSummary({ b2bOnly: true }),
-    searchExplorerCompanies({ b2bOnly: true, page: 1, limit: 24 }),
+    getExplorerSummary({ b2bOnly: false }),
+    searchExplorerCompanies({ b2bOnly: false, page: 1, limit: initialLimit }),
   ]);
 
   return (
     <div>
       <Navbar />
       <main className="container" style={{ paddingTop: "36px", paddingBottom: "80px" }}>
-        <CompanyExplorerClient initialSummary={initialSummary} initialData={initialData} />
+        <CompanyExplorerClient
+          initialSummary={initialSummary}
+          initialData={initialData}
+          isAuthenticated={viewer.isAuthenticated}
+          isOperator={viewer.isOperator}
+          isPaid={viewer.isPaid}
+        />
       </main>
     </div>
   );
