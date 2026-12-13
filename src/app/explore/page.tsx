@@ -1,12 +1,15 @@
 import Navbar from "@/components/Navbar";
 import CompanyExplorerClient from "@/components/CompanyExplorerClient";
 import { isDatabaseConfigured } from "@/db";
-import { getCurrentViewer } from "@/lib/auth";
+import { requireOperatorPage } from "@/lib/auth";
 import { getExplorerSummary, searchExplorerCompanies } from "@/services/explorer";
 
 export const dynamic = "force-dynamic";
 
 export default async function ExplorePage() {
+  // Strictly an Operator prospecting & database management tool — never exposed to public buyers.
+  await requireOperatorPage("/explore");
+
   if (!isDatabaseConfigured()) {
     return (
       <div>
@@ -25,13 +28,9 @@ export default async function ExplorePage() {
     );
   }
 
-  const viewer = await getCurrentViewer();
-  const initialLimit = viewer.isAuthenticated ? 24 : 4;
-
-  // Default to full 48,763-company catalog (b2bOnly=false) with B2B Focus as a 1-click toggle
   const [initialSummary, initialData] = await Promise.all([
     getExplorerSummary({ b2bOnly: false }),
-    searchExplorerCompanies({ b2bOnly: false, page: 1, limit: initialLimit }),
+    searchExplorerCompanies({ b2bOnly: false, page: 1, limit: 24 }),
   ]);
 
   return (
@@ -41,9 +40,9 @@ export default async function ExplorePage() {
         <CompanyExplorerClient
           initialSummary={initialSummary}
           initialData={initialData}
-          isAuthenticated={viewer.isAuthenticated}
-          isOperator={viewer.isOperator}
-          isPaid={viewer.isPaid}
+          isAuthenticated={true}
+          isOperator={true}
+          isPaid={true}
         />
       </main>
     </div>

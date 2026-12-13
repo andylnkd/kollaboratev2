@@ -18,26 +18,35 @@ export default function NavbarClient({ viewer }: { viewer: NavbarViewerProps }) 
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const navLinks: Array<{ href: string; label: string; match: string }> = [
-    { href: "/explore", label: "Explore 48k", match: "/explore" },
-    { href: "/blog", label: "Blog", match: "/blog" },
-    { href: "/#how-it-works", label: "How It Works", match: "/#how-it-works" },
-  ];
-
-  if (viewer.isAuthenticated) {
-    navLinks.unshift({ href: "/app", label: "Workspace", match: "/app" });
-  }
-
-  if (viewer.isOperator) {
-    navLinks.push({ href: "/ops", label: "Operator Desk", match: "/ops" });
-  }
+  // Clean role-specific navigation:
+  // - Signed-out public visitors see ONLY the B2B Brand buyer journey.
+  // - Signed-in Brand customers see their Workspace + Field Notes.
+  // - Signed-in Operators see Operator Desk + Company Atlas (/explore) + Brand View.
+  const navLinks: Array<{ href: string; label: string; match: string; operatorBadge?: boolean }> =
+    viewer.isOperator
+      ? [
+          { href: "/ops", label: "Operator Desk", match: "/ops", operatorBadge: true },
+          { href: "/explore", label: "Company Atlas", match: "/explore" },
+          { href: "/app", label: "Client View", match: "/app" },
+          { href: "/blog", label: "Field Notes", match: "/blog" },
+        ]
+      : viewer.isAuthenticated
+        ? [
+            { href: "/app", label: "My Campaigns", match: "/app" },
+            { href: "/#strategy-preview", label: "Strategy Preview", match: "/#strategy" },
+            { href: "/blog", label: "Field Notes", match: "/blog" },
+          ]
+        : [
+            { href: "/#how-it-works", label: "How It Works", match: "/#how-it-works" },
+            { href: "/#strategy-preview", label: "Strategy Preview", match: "/#strategy" },
+            { href: "/blog", label: "Field Notes", match: "/blog" },
+          ];
 
   return (
     <header className="site-header">
       <div className="container site-header-inner">
         <Link href="/" className="brand-mark">
           <span>Kollaborate</span>
-          <span className="brand-mark-tag">B2B Distribution</span>
         </Link>
 
         <nav className="nav-links" aria-label="Primary navigation">
@@ -52,7 +61,7 @@ export default function NavbarClient({ viewer }: { viewer: NavbarViewerProps }) 
                 href={item.href}
                 className={`nav-link ${isActive ? "nav-link-active" : ""}`}
                 style={
-                  item.href === "/ops"
+                  item.operatorBadge
                     ? {
                         display: "inline-flex",
                         alignItems: "center",
@@ -62,7 +71,7 @@ export default function NavbarClient({ viewer }: { viewer: NavbarViewerProps }) 
                     : undefined
                 }
               >
-                {item.href === "/ops" && <Shield size={13} color="#14532D" />}
+                {item.operatorBadge && <Shield size={13} color="#14532D" />}
                 {item.label}
               </Link>
             );
@@ -77,28 +86,25 @@ export default function NavbarClient({ viewer }: { viewer: NavbarViewerProps }) 
                   Operator Desk
                 </Link>
               ) : (
-                <Link href="/app" className="btn btn-secondary btn-sm nav-desktop-cta">
-                  Workspace
+                <Link href="/#start" className="btn btn-primary btn-sm nav-desktop-cta">
+                  Request Shortlist
                 </Link>
               )}
               {viewer.clerkConfigured ? (
                 <UserButton />
               ) : (
                 <span className="badge badge-verified" style={{ fontSize: "11px" }}>
-                  {viewer.name || "Operator"}
+                  {viewer.name || "Member"}
                 </span>
               )}
             </>
           ) : (
             <>
-              <Link href="/#start" className="btn btn-ghost btn-sm nav-desktop-cta">
-                Represent Me
-              </Link>
               <Link href="/sign-in" className="btn btn-secondary btn-sm nav-desktop-cta">
                 Sign In
               </Link>
               <Link href="/sign-up" className="btn btn-primary btn-sm">
-                Start Free
+                Get Started
               </Link>
             </>
           )}
@@ -139,33 +145,25 @@ export default function NavbarClient({ viewer }: { viewer: NavbarViewerProps }) 
                 style={{ marginTop: "6px", width: "100%" }}
                 onClick={() => setMobileOpen(false)}
               >
-                {viewer.isOperator ? "Open Operator Desk" : "Open Client Workspace"}
+                {viewer.isOperator ? "Open Operator Desk" : "Open My Campaigns"}
               </Link>
             ) : (
               <div style={{ display: "grid", gap: "8px", marginTop: "6px" }}>
+                <Link
+                  href="/#start"
+                  className="btn btn-primary btn-sm"
+                  style={{ width: "100%" }}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  Get a Verified Shortlist
+                </Link>
                 <Link
                   href="/sign-in"
                   className="btn btn-secondary btn-sm"
                   style={{ width: "100%" }}
                   onClick={() => setMobileOpen(false)}
                 >
-                  Sign In
-                </Link>
-                <Link
-                  href="/sign-up"
-                  className="btn btn-primary btn-sm"
-                  style={{ width: "100%" }}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  Create Free Brand Account
-                </Link>
-                <Link
-                  href="/#start"
-                  className="btn btn-ghost btn-sm"
-                  style={{ width: "100%" }}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  Creator? Apply for Represent Me
+                  Client Sign In
                 </Link>
               </div>
             )}

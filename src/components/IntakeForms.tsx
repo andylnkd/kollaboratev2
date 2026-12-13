@@ -1,19 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 
 export default function IntakeForms() {
-  const [mode, setMode] = useState<"brand" | "voice_represent_me">("brand");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [url, setUrl] = useState("");
-  const [companyOrChannel, setCompanyOrChannel] = useState("");
   const [budgetOrRate, setBudgetOrRate] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    function handlePrefill(e: Event) {
+      const detail = (e as CustomEvent<{ url?: string; notes?: string }>).detail;
+      if (detail?.url) setUrl(detail.url);
+      if (detail?.notes) setNotes(detail.notes);
+      setSubmitted(false);
+    }
+    window.addEventListener("kollaborate:prefill-brand-intake", handlePrefill);
+    return () => window.removeEventListener("kollaborate:prefill-brand-intake", handlePrefill);
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -24,11 +33,10 @@ export default function IntakeForms() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: mode,
+          type: "brand",
           name,
           email,
           url,
-          companyOrChannel,
           budgetOrRate,
           notes,
         }),
@@ -42,7 +50,6 @@ export default function IntakeForms() {
       setName("");
       setEmail("");
       setUrl("");
-      setCompanyOrChannel("");
       setBudgetOrRate("");
       setNotes("");
     } catch {
@@ -53,54 +60,57 @@ export default function IntakeForms() {
   }
 
   return (
-    <section id="start" className="sheet" style={{ padding: "32px" }}>
-      <div className="split-main-aside">
+    <section id="start" className="sheet" style={{ padding: "36px" }}>
+      <div className="split-main-aside" style={{ alignItems: "start" }}>
         <div>
-          <span className="kicker">Work With Kollaborate</span>
-          <h2 className="section-title" style={{ marginTop: "8px", fontSize: "30px" }}>
-            {mode === "brand"
-              ? "Request a vetted shortlist for your B2B campaign."
-              : "Let Kollaborate represent your technical channel."}
+          <span className="kicker">Start With Proof</span>
+          <h2 className="section-title" style={{ marginTop: "8px", fontSize: "32px" }}>
+            Get a vetted voice shortlist for your product.
           </h2>
-          <p style={{ color: "var(--ink-secondary)", marginTop: "12px", fontSize: "14.5px" }}>
-            {mode === "brand"
-              ? "Tell us your product and target decision-makers. We audit candidate YouTubers, trade newsletters, and domain operators for real buyer density, handle the 1-page agreement, and track views, clicks, and booked demos."
-              : "Keep publishing. We bring vetted B2B tech, industrial, and professional services sponsors that match your audience, negotiate fair base + performance terms, handle 1-page paperwork, and take a cut only when you get paid."}
+          <p style={{ color: "var(--ink-secondary)", marginTop: "12px", fontSize: "15px" }}>
+            Tell us what you sell and who signs the check. Within 48 hours we’ll send a concrete
+            shortlist of niche YouTube channels and industry voices—complete with verbatim viewer
+            buying questions—before you commit a dollar.
           </p>
 
-          <div className="tab-bar" style={{ marginTop: "22px", borderBottom: "none", paddingBottom: 0 }}>
-            <button
-              type="button"
-              className={`tab-btn ${mode === "brand" ? "tab-btn-active" : ""}`}
-              onClick={() => {
-                setMode("brand");
-                setSubmitted(false);
-              }}
-            >
-              For B2B Brands
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${mode === "voice_represent_me" ? "tab-btn-active" : ""}`}
-              onClick={() => {
-                setMode("voice_represent_me");
-                setSubmitted(false);
-              }}
-            >
-              Represent Me (For Voices)
-            </button>
-          </div>
+          <ul
+            style={{
+              listStyle: "none",
+              padding: 0,
+              margin: "22px 0 0",
+              display: "grid",
+              gap: "10px",
+              fontSize: "13.5px",
+              color: "var(--ink-secondary)",
+            }}
+          >
+            {[
+              "Real YouTube transcript & comment buyer-density verification",
+              "No $20k/mo agency retainer — start with a focused 3-voice pilot",
+              "Plain-English 1-page contracts, factual review & tracked demo ROI",
+            ].map((item) => (
+              <li key={item} style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
+                <CheckCircle2
+                  size={15}
+                  color="#14532D"
+                  style={{ marginTop: "3px", flexShrink: 0 }}
+                />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div>
           {submitted ? (
-            <div className="callout callout-success" style={{ padding: "22px" }}>
+            <div className="callout callout-success" style={{ padding: "24px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
                 <CheckCircle2 size={18} />
-                {mode === "brand" ? "Campaign shortlist request logged" : "Represent Me profile received"}
+                Shortlist request received
               </div>
               <p style={{ margin: "8px 0 0", fontSize: "13.5px" }}>
-                We’ve recorded your details in the Kollaborate Operator Desk and will follow up directly with your first vetted shortlist or offer.
+                We’re auditing candidate channels for your market and will email your verified
+                shortlist with viewer proof within 48 hours.
               </p>
             </div>
           ) : (
@@ -138,7 +148,7 @@ export default function IntakeForms() {
               <div className="grid-2" style={{ gap: "12px" }}>
                 <div>
                   <label className="field-label" htmlFor="lead-url">
-                    {mode === "brand" ? "Company Website" : "YouTube / Newsletter URL"}
+                    Company Website
                   </label>
                   <input
                     id="lead-url"
@@ -146,52 +156,40 @@ export default function IntakeForms() {
                     required
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
-                    placeholder={
-                      mode === "brand" ? "https://yourcompany.com" : "https://youtube.com/@yourchannel"
-                    }
+                    placeholder="https://yourcompany.com"
                   />
                 </div>
                 <div>
                   <label className="field-label" htmlFor="lead-budget">
-                    {mode === "brand" ? "Monthly / Campaign Budget" : "Minimum Floor Rate"}
+                    Target Pilot Budget
                   </label>
                   <input
                     id="lead-budget"
                     className="input"
                     value={budgetOrRate}
                     onChange={(e) => setBudgetOrRate(e.target.value)}
-                    placeholder={mode === "brand" ? "$3,000 – $10,000" : "$1,000 / integration"}
+                    placeholder="$3,000 – $10,000"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="field-label" htmlFor="lead-notes">
-                  {mode === "brand"
-                    ? "Who is your target buyer & what pitch format do you want?"
-                    : "What topics/industries does your audience trust you on?"}
+                  Who is your target buyer &amp; what are you selling?
                 </label>
                 <textarea
                   id="lead-notes"
                   className="textarea"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder={
-                    mode === "brand"
-                      ? "e.g., Chemical plant controls engineers — looking for 3-min technical walkthroughs, no hype."
-                      : "e.g., PLC programming, SCADA retrofits, industrial reliability, precision agriculture."
-                  }
+                  placeholder="e.g., Chemical plant controls engineers — looking for 3-minute technical walkthroughs, no scripted hype."
                 />
               </div>
 
               {error && <div className="callout callout-error">{error}</div>}
 
               <button type="submit" className="btn btn-primary" disabled={submitting}>
-                {submitting
-                  ? "Submitting..."
-                  : mode === "brand"
-                  ? "Request Vetted Voice Shortlist"
-                  : "Join Represent Me"}
+                {submitting ? "Submitting..." : "Request Verified Voice Shortlist"}
               </button>
             </form>
           )}

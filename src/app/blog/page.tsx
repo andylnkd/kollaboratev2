@@ -95,11 +95,11 @@ export default function BlogIndexPage() {
             </h3>
           </div>
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-            <Link href="/explore" className="btn btn-secondary btn-sm">
-              Explore 48k Companies
+            <Link href="/#strategy-preview" className="btn btn-secondary btn-sm">
+              Preview Your Strategy
             </Link>
-            <Link href="/#strategy-preview" className="btn btn-primary btn-sm">
-              Preview Your URL <ArrowRight size={13} />
+            <Link href="/#start" className="btn btn-primary btn-sm">
+              Get a Verified Shortlist <ArrowRight size={13} />
             </Link>
           </div>
         </section>

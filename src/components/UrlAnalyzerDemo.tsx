@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ArrowRight, CheckCircle2, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 import type { BrandAnalysisResult } from "@/services/analyzer";
 
@@ -17,31 +17,28 @@ const PRESETS = [
     goal: "Reach commercial farm operations managers (2,000+ acres)",
   },
   {
-    label: "Construction Jobsite Ops",
-    url: "https://sitepulse.construction",
-    goal: "Reach VPs of Ops and heavy civil fleet directors",
+    label: "Developer Infrastructure",
+    url: "https://traceloop.dev",
+    goal: "Reach principal platform engineers & engineering VPs",
   },
 ];
 
 export default function UrlAnalyzerDemo() {
-  const router = useRouter();
-  const [url, setUrl] = useState("https://apexflow.industrial");
-  const [goal, setGoal] = useState(
-    "Reach controls engineers & plant managers at specialty chemical plants"
-  );
+  const [url, setUrl] = useState("");
+  const [goal, setGoal] = useState("");
   const [loading, setLoading] = useState(false);
-  const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BrandAnalysisResult | null>(null);
 
   async function runAnalysis(targetUrl = url, targetGoal = goal) {
+    if (!targetUrl.trim()) return;
     setError(null);
     setLoading(true);
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: targetUrl, goal: targetGoal }),
+        body: JSON.stringify({ url: targetUrl.trim(), goal: targetGoal.trim() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -56,32 +53,20 @@ export default function UrlAnalyzerDemo() {
     }
   }
 
-  async function launchAsCampaign() {
-    if (!result) return;
-    setLaunching(true);
-    try {
-      const res = await fetch("/api/campaigns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          brandName: result.brandName,
-          brandUrl: result.brandUrl,
-          industry: result.industry,
-          productSummary: result.productSummary,
-          targetBuyer: result.targetBuyer,
-          pitchStyle: result.recommendedPitchStyle,
-          ctaGoal: "Book 15-minute technical demo or download ROI sheet",
-          doSay: result.doSay,
-          neverSay: result.neverSay,
-          budgetCents: 500000,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.campaign?.id) {
-        router.push(`/ops/campaigns/${data.campaign.id}`);
-      }
-    } finally {
-      setLaunching(false);
+  function requestShortlistFromPreview() {
+    if (result && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("kollaborate:prefill-brand-intake", {
+          detail: {
+            url: result.brandUrl,
+            notes: `Target buyer: ${result.targetBuyer}. Preferred format: ${result.recommendedPitchStyle}`,
+          },
+        })
+      );
+    }
+    const target = document.getElementById("start");
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth" });
     }
   }
 
@@ -98,13 +83,13 @@ export default function UrlAnalyzerDemo() {
         }}
       >
         <div>
-          <span className="kicker">Value Before Signup — Live Strategy Preview</span>
+          <span className="kicker">Instant Strategy Preview</span>
           <h2 className="section-title" style={{ marginTop: "6px", fontSize: "28px" }}>
-            Paste your website. See your exact B2B pitch style &amp; voice matches.
+            Paste your website. See which technical voices fit your buyer.
           </h2>
         </div>
         <span className="font-mono" style={{ fontSize: "12px", color: "var(--ink-muted)" }}>
-          No login required
+          No account needed
         </span>
       </div>
 
@@ -115,13 +100,7 @@ export default function UrlAnalyzerDemo() {
         }}
         style={{ display: "grid", gap: "12px" }}
       >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.3fr) auto",
-            gap: "10px",
-          }}
-        >
+        <div className="analyzer-input-row">
           <input
             id="analyzer-url"
             className="input"
@@ -137,7 +116,7 @@ export default function UrlAnalyzerDemo() {
             type="text"
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
-            placeholder="Target buyer (e.g., chemical plant reliability directors)"
+            placeholder="Who buys your product? (e.g., plant managers, DevOps leads)"
           />
           <button type="submit" className="btn btn-primary" disabled={loading}>
             {loading ? (
@@ -146,7 +125,7 @@ export default function UrlAnalyzerDemo() {
               </>
             ) : (
               <>
-                <Sparkles size={15} /> Generate Brief
+                <Sparkles size={15} /> Preview Strategy
               </>
             )}
           </button>
@@ -179,7 +158,13 @@ export default function UrlAnalyzerDemo() {
       )}
 
       {result && (
-        <div style={{ marginTop: "26px", paddingTop: "24px", borderTop: "1px solid var(--border-hairline)" }}>
+        <div
+          style={{
+            marginTop: "26px",
+            paddingTop: "24px",
+            borderTop: "1px solid var(--border-hairline)",
+          }}
+        >
           <div
             style={{
               display: "flex",
@@ -197,20 +182,24 @@ export default function UrlAnalyzerDemo() {
                 {result.productSummary}
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={launchAsCampaign}
-              disabled={launching}
-            >
-              {launching ? "Creating Campaign..." : "Open in Operator Desk"}
-              <ArrowRight size={15} />
-            </button>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={requestShortlistFromPreview}
+              >
+                Get Real Audited Channels
+                <ArrowRight size={14} />
+              </button>
+              <Link href="/sign-up" className="btn btn-secondary btn-sm">
+                Save Brief &amp; Sign In
+              </Link>
+            </div>
           </div>
 
           <div className="grid-2" style={{ gap: "18px", marginBottom: "22px" }}>
             <div className="sheet-subtle" style={{ padding: "18px" }}>
-              <span className="kicker-muted">Target Buyer &amp; Specific Pitch Style</span>
+              <span className="kicker-muted">Target Buyer &amp; Pitch Format</span>
               <p style={{ margin: "8px 0 10px", fontSize: "14px", fontWeight: 600 }}>
                 {result.targetBuyer}
               </p>
@@ -220,7 +209,7 @@ export default function UrlAnalyzerDemo() {
             </div>
 
             <div className="sheet-subtle" style={{ padding: "18px" }}>
-              <span className="kicker-muted">Technical &amp; Compliance Guardrails</span>
+              <span className="kicker-muted">Messaging Guardrails</span>
               <ul
                 style={{
                   margin: "8px 0 0",
@@ -232,13 +221,19 @@ export default function UrlAnalyzerDemo() {
                 }}
               >
                 {result.doSay.slice(0, 2).map((item) => (
-                  <li key={item} style={{ display: "flex", gap: "8px", color: "var(--accent-forest)" }}>
+                  <li
+                    key={item}
+                    style={{ display: "flex", gap: "8px", color: "var(--accent-forest)" }}
+                  >
                     <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: "3px" }} />
                     <span>{item}</span>
                   </li>
                 ))}
                 {result.neverSay.slice(0, 2).map((item) => (
-                  <li key={item} style={{ display: "flex", gap: "8px", color: "var(--accent-danger)" }}>
+                  <li
+                    key={item}
+                    style={{ display: "flex", gap: "8px", color: "var(--accent-danger)" }}
+                  >
                     <ShieldAlert size={15} style={{ flexShrink: 0, marginTop: "3px" }} />
                     <span>{item}</span>
                   </li>
@@ -247,7 +242,7 @@ export default function UrlAnalyzerDemo() {
             </div>
           </div>
 
-          <span className="kicker">Recommended Niche Voice Archetypes &amp; Native Angles</span>
+          <span className="kicker">Recommended Niche Voice Archetypes</span>
           <div className="grid-3" style={{ marginTop: "12px" }}>
             {result.suggestedVoices.map((v) => (
               <div
@@ -269,7 +264,10 @@ export default function UrlAnalyzerDemo() {
                   }}
                 >
                   <span className="badge">{v.platform}</span>
-                  <span className="font-mono" style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}>
+                  <span
+                    className="font-mono"
+                    style={{ fontSize: "11.5px", color: "var(--ink-muted)" }}
+                  >
                     {v.idealSubRange}
                   </span>
                 </div>
@@ -294,7 +292,7 @@ export default function UrlAnalyzerDemo() {
                   className="font-mono"
                   style={{ marginTop: "10px", fontSize: "11.5px", color: "var(--ink-muted)" }}
                 >
-                  Est. clearing rate: {v.estRateRange}
+                  Est. rate: {v.estRateRange}
                 </div>
               </div>
             ))}

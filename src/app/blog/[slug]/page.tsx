@@ -109,16 +109,16 @@ export default async function BlogArticlePage(context: {
               Generate your B2B voice shortlist &amp; pitch brief
             </h3>
             <p style={{ margin: "6px 0 0", fontSize: "13.5px", color: "var(--ink-secondary)" }}>
-              Create a free brand account to unlock the 48,763-company explorer or request a custom
-              verified YouTube shortlist for your product.
+              Tell us what you sell and who buys it—we’ll audit niche YouTube channels in your
+              vertical and send a verified shortlist with verbatim viewer buying signals.
             </p>
           </div>
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-            <Link href="/sign-up" className="btn btn-primary btn-sm">
-              Create Free Account <ArrowRight size={13} />
+            <Link href="/#start" className="btn btn-primary btn-sm">
+              Request Verified Shortlist <ArrowRight size={13} />
             </Link>
             <Link href="/#strategy-preview" className="btn btn-secondary btn-sm">
-              Try URL Analyzer
+              Preview Strategy
             </Link>
           </div>
         </section>

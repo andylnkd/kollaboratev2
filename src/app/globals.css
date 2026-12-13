@@ -535,12 +535,19 @@ select {
   border-top: 1px solid var(--border-hairline);
 }
 
+.analyzer-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  gap: 10px;
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   .grid-2,
   .grid-3,
   .grid-4,
-  .split-main-aside {
+  .split-main-aside,
+  .analyzer-input-row {
     grid-template-columns: 1fr;
   }
 

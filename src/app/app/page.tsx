@@ -51,7 +51,6 @@ export default async function CustomerWorkspacePage(context: {
   const emailDomain = viewer.email?.split("@")[1]?.toLowerCase() || "";
   const hasCompanyDomain = Boolean(emailDomain && !GENERIC_EMAIL_DOMAINS.has(emailDomain));
 
-  // Scope visible campaigns strictly to this customer's account/domain (or show all when operator previews /app)
   const visibleCampaigns = allCampaigns
     .filter((campaign) => {
       if (viewer.isOperator) return true;
@@ -80,7 +79,7 @@ export default async function CustomerWorkspacePage(context: {
       ? "Pro Plan"
       : viewer.plan === "pilot"
         ? "Active Pilot"
-        : "Free Explorer";
+        : "Brand Workspace";
 
   return (
     <div>
@@ -91,8 +90,8 @@ export default async function CustomerWorkspacePage(context: {
       >
         {sp.notice === "operator_only" && (
           <div className="callout callout-warn">
-            <strong>Operator Desk is restricted.</strong> You are signed in with a client workspace
-            account. Your active campaigns, company explorer, and pitch tools are available below.
+            <strong>Internal tool restricted.</strong> You are signed in with a client workspace
+            account. Your active campaigns, vetted shortlists, and live ROI are below.
           </div>
         )}
 
@@ -112,90 +111,25 @@ export default async function CustomerWorkspacePage(context: {
               Welcome back, {viewer.name || "Partner"}
             </h1>
             <p style={{ margin: "8px 0 0", color: "var(--ink-secondary)", maxWidth: "660px" }}>
-              Explore 48,763 indexed companies with live website verification, preview B2B pitch
-              strategies, and monitor verified industry voice campaigns in one place.
+              Review audited industry voice shortlists, approve creator placements, and monitor
+              live video views, buyer comments, and attributed demos.
             </p>
           </div>
 
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-            <Link href="/explore" className="btn btn-primary btn-sm">
-              <Compass size={14} /> Open Full 48k Explorer
+            <Link href="/#start" className="btn btn-primary btn-sm">
+              <FileCheck2 size={14} /> Request New Shortlist
             </Link>
             {viewer.isOperator && (
-              <Link href="/ops" className="btn btn-secondary btn-sm">
-                <Shield size={14} /> Switch to Operator Desk
-              </Link>
+              <>
+                <Link href="/explore" className="btn btn-secondary btn-sm">
+                  <Compass size={14} /> Company Atlas
+                </Link>
+                <Link href="/ops" className="btn btn-secondary btn-sm">
+                  <Shield size={14} /> Operator Desk
+                </Link>
+              </>
             )}
-          </div>
-        </section>
-
-        {/* Quick Capabilities Strip */}
-        <section className="grid-3" style={{ gap: "16px" }}>
-          <div className="sheet" style={{ padding: "20px", display: "grid", gap: "8px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="kicker-muted">Unlocked · Free Account</span>
-              <CheckCircle2 size={15} color="#14532D" />
-            </div>
-            <h2 style={{ fontSize: "20px" }}>48,763-Company Atlas</h2>
-            <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink-secondary)" }}>
-              Full keyword search, sub-sector clusters, live site health checks, and instant B2B
-              pitch previews.
-            </p>
-            <div style={{ marginTop: "4px" }}>
-              <Link href="/explore" className="btn btn-secondary btn-sm">
-                Browse Atlas <ArrowRight size={13} />
-              </Link>
-            </div>
-          </div>
-
-          <div className="sheet" style={{ padding: "20px", display: "grid", gap: "8px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="kicker-muted">Unlocked · Free Account</span>
-              <Sparkles size={15} color="#14532D" />
-            </div>
-            <h2 style={{ fontSize: "20px" }}>B2B Pitch Strategy</h2>
-            <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink-secondary)" }}>
-              Paste any product URL to map target buyers, practitioner pitch angles, and talking
-              point guardrails.
-            </p>
-            <div style={{ marginTop: "4px" }}>
-              <Link href="/#strategy-preview" className="btn btn-secondary btn-sm">
-                Run URL Analyzer <ArrowRight size={13} />
-              </Link>
-            </div>
-          </div>
-
-          <div
-            className="sheet"
-            style={{
-              padding: "20px",
-              display: "grid",
-              gap: "8px",
-              borderColor: viewer.isPaid ? "var(--accent-forest)" : "var(--border-strong)",
-              background: viewer.isPaid ? "var(--bg-tint)" : "var(--bg-surface)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="kicker">
-                {viewer.isPaid ? "Active · Verified Distribution" : "Pilot / Pro Upgrade"}
-              </span>
-              {viewer.isPaid ? (
-                <Radio size={15} color="#14532D" />
-              ) : (
-                <Lock size={15} color="#A15C07" />
-              )}
-            </div>
-            <h2 style={{ fontSize: "20px" }}>Verified Voice Shortlists</h2>
-            <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink-secondary)" }}>
-              YouTube transcript &amp; comment buyer-density audits, 1-page ESIGN contracts, and
-              tracked plant/buyer demo attribution.
-            </p>
-            <div style={{ marginTop: "4px" }}>
-              <Link href="/#start" className="btn btn-primary btn-sm">
-                {viewer.isPaid ? "Request New Shortlist" : "Activate Distribution Pilot"}
-                <ArrowRight size={13} />
-              </Link>
-            </div>
           </div>
         </section>
 
@@ -234,14 +168,15 @@ export default async function CustomerWorkspacePage(context: {
               }}
             >
               <div style={{ maxWidth: "560px" }}>
-                <h3 style={{ fontSize: "19px" }}>No live sponsorship campaigns linked yet</h3>
+                <h3 style={{ fontSize: "19px" }}>No live sponsorship campaigns yet</h3>
                 <p style={{ margin: "6px 0 0", fontSize: "13.5px", color: "var(--ink-secondary)" }}>
-                  When you launch a Kollaborate pilot, your vetted YouTube shortlists, 1-click
-                  approval portal, and live video &amp; demo attribution appear right here.
+                  Request a verified YouTube shortlist to start your first 3-voice pilot. Once
+                  audited, your creator shortlist, 1-click approvals, and live demo attribution
+                  appear right here.
                 </p>
               </div>
               <Link href="/#start" className="btn btn-primary btn-sm">
-                <FileCheck2 size={14} /> Request Verified Shortlist
+                Request Verified Shortlist <ArrowRight size={13} />
               </Link>
             </div>
           ) : (
@@ -289,7 +224,7 @@ export default async function CustomerWorkspacePage(context: {
 
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", paddingTop: "4px" }}>
                     <Link href={`/c/${c.clientToken}`} className="btn btn-primary btn-sm">
-                      Open Client Portal <ArrowRight size={13} />
+                      Open Campaign Portal <ArrowRight size={13} />
                     </Link>
                     {viewer.isOperator && (
                       <Link href={`/ops/campaigns/${c.id}`} className="btn btn-secondary btn-sm">
@@ -301,6 +236,64 @@ export default async function CustomerWorkspacePage(context: {
               ))}
             </div>
           )}
+        </section>
+
+        {/* Next Actions Strip */}
+        <section className="grid-2" style={{ gap: "18px" }}>
+          <div className="sheet" style={{ padding: "22px", display: "grid", gap: "8px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="kicker-muted">Strategy Tool</span>
+              <Sparkles size={15} color="#14532D" />
+            </div>
+            <h2 style={{ fontSize: "20px" }}>Preview a B2B Pitch Strategy</h2>
+            <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink-secondary)" }}>
+              Paste any product URL to map target decision-makers, messaging guardrails, and
+              recommended niche voice archetypes.
+            </p>
+            <div style={{ marginTop: "6px" }}>
+              <Link href="/#strategy-preview" className="btn btn-secondary btn-sm">
+                Open Strategy Preview <ArrowRight size={13} />
+              </Link>
+            </div>
+          </div>
+
+          <div
+            className="sheet"
+            style={{
+              padding: "22px",
+              display: "grid",
+              gap: "8px",
+              borderColor: viewer.isPaid ? "var(--accent-forest)" : "var(--border-strong)",
+              background: viewer.isPaid ? "var(--bg-tint)" : "var(--bg-surface)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="kicker">
+                {viewer.isPaid ? "Active · Verified Distribution" : "3-Voice Distribution Pilot"}
+              </span>
+              {viewer.isPaid ? (
+                <Radio size={15} color="#14532D" />
+              ) : (
+                <Lock size={15} color="#A15C07" />
+              )}
+            </div>
+            <h2 style={{ fontSize: "20px" }}>Turnkey Creator Sourcing &amp; Attribution</h2>
+            <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink-secondary)" }}>
+              YouTube transcript &amp; comment buyer-density audits, 1-page e-sign contracts,
+              48-hour factual accuracy review, and tracked demo attribution.
+            </p>
+            <div style={{ marginTop: "6px", display: "flex", alignItems: "center", gap: "10px" }}>
+              <Link href="/#start" className="btn btn-primary btn-sm">
+                {viewer.isPaid ? "Launch New Campaign" : "Start 3-Voice Pilot"}
+                <ArrowRight size={13} />
+              </Link>
+              {viewer.isPaid && (
+                <span className="font-mono" style={{ fontSize: "11.5px", color: "var(--accent-forest)", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <CheckCircle2 size={13} /> Enabled
+                </span>
+              )}
+            </div>
+          </div>
         </section>
       </main>
     </div>

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireSignedInApi } from "@/lib/auth";
+import { requireOperatorApi } from "@/lib/auth";
 import { pingCompanyWebsite } from "@/services/explorer";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const authCheck = await requireSignedInApi(req);
+  const authCheck = await requireOperatorApi(req);
   if (!authCheck.ok) return authCheck.response;
 
   try {
