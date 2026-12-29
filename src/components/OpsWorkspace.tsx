@@ -13,9 +13,16 @@ import {
   SearchCheck,
   ShieldCheck,
 } from "lucide-react";
-import type { CampaignRecord, LeadRecord, VoiceRecord } from "@/db/schema";
+import type {
+  ApprovalQueueRecord,
+  CampaignRecord,
+  LeadRecord,
+  VoiceRecord,
+} from "@/db/schema";
 import type { FollowUpAlert } from "@/services/operations";
 import { formatCurrency, formatNumber } from "@/lib/format";
+import DecisionInbox, { type LlmUsageSnapshot } from "@/components/DecisionInbox";
+import OperatorSubNav from "@/components/OperatorSubNav";
 
 interface CampaignSummary extends CampaignRecord {
   dealsCount: number;
@@ -30,26 +37,60 @@ interface CampaignSummary extends CampaignRecord {
 }
 
 interface Props {
+  initialApprovals: ApprovalQueueRecord[];
   initialCampaigns: CampaignSummary[];
   initialVoices: VoiceRecord[];
   initialFollowUps: FollowUpAlert[];
   initialLeads: LeadRecord[];
+  initialLlmUsage: LlmUsageSnapshot;
   storageMode: "postgres" | "local_file";
+  agentStorageStatus: "postgres" | "local_fallback";
 }
 
 export default function OpsWorkspace({
+  initialApprovals,
   initialCampaigns,
   initialVoices,
   initialFollowUps,
   initialLeads,
+  initialLlmUsage,
   storageMode,
+  agentStorageStatus,
 }: Props) {
   const router = useRouter();
-  const [tab, setTab] = useState<"followups" | "campaigns" | "auditor" | "leads">("followups");
+  const [tab, setTab] = useState<"inbox" | "campaigns" | "auditor" | "followups" | "leads">(
+    "inbox"
+  );
+  const [approvals, setApprovals] = useState<ApprovalQueueRecord[]>(initialApprovals);
+  const [llmUsage, setLlmUsage] = useState<LlmUsageSnapshot>(initialLlmUsage);
   const [campaigns, setCampaigns] = useState(initialCampaigns);
   const [voices, setVoices] = useState(initialVoices);
   const [followUps, setFollowUps] = useState(initialFollowUps);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const pendingApprovals = approvals.filter((a) => a.status === "pending");
+  const pendingEmails = pendingApprovals.filter((a) => a.itemType === "outbound_email").length;
+  const pendingVoices = pendingApprovals.filter((a) => a.itemType === "voice_qa").length;
+  const pendingCompanies = pendingApprovals.filter((a) => a.itemType === "company_prospect").length;
+  const sentEmails = approvals.filter(
+    (a) => a.itemType === "outbound_email" && a.status !== "pending" && a.status !== "rejected"
+  );
+  const repliedCount = sentEmails.filter((a) =>
+    ["replied", "meeting_booked", "pilot_signed"].includes(a.outcomeStage)
+  ).length;
+  const signedCount = sentEmails.filter((a) => a.outcomeStage === "pilot_signed").length;
+
+  async function refreshVoicesFromServer() {
+    try {
+      const res = await fetch("/api/voices");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.voices)) setVoices(data.voices);
+      }
+    } catch {
+      // ignore non-fatal refresh error
+    }
+  }
 
   // Voice Auditor form
   const [channelUrl, setChannelUrl] = useState("");
@@ -176,7 +217,14 @@ export default function OpsWorkspace({
   }
 
   return (
-    <div style={{ display: "grid", gap: "24px" }}>
+    <div style={{ display: "grid", gap: "20px" }}>
+      <OperatorSubNav
+        active="inbox"
+        pendingCount={pendingApprovals.length}
+        llmUsage={llmUsage}
+        agentStorageStatus={agentStorageStatus}
+      />
+
       {/* Header */}
       <div
         style={{
@@ -188,17 +236,17 @@ export default function OpsWorkspace({
         }}
       >
         <div>
-          <span className="kicker">One-Operator Command Center</span>
-          <h1 style={{ fontSize: "36px", marginTop: "6px" }}>Kollaborate Operator Desk</h1>
-          <p style={{ margin: "6px 0 0", color: "var(--ink-secondary)", fontSize: "14.5px" }}>
-            Audit voices, generate 1-page B2B contracts, stay ahead of follow-ups, and track live
-            video views &amp; demos.
+          <span className="kicker">Agent-First Operator Cockpit</span>
+          <h1 style={{ fontSize: "34px", marginTop: "4px" }}>Decision Inbox &amp; Deal Operations</h1>
+          <p style={{ margin: "4px 0 0", color: "var(--ink-secondary)", fontSize: "14.5px" }}>
+            Run vertical discovery sprints, review agent-prepared emails &amp; YouTube voices, and
+            spin up live Brand campaigns the moment a buyer says yes.
           </p>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <span className={`badge ${storageMode === "postgres" ? "badge-verified" : ""}`}>
-            Storage: {storageMode === "postgres" ? "PostgreSQL (Drizzle)" : "Local Preview Store"}
+            DB: {storageMode === "postgres" ? "PostgreSQL" : "Local Store"}
           </span>
           <button
             type="button"
@@ -213,14 +261,55 @@ export default function OpsWorkspace({
         </div>
       </div>
 
+      {/* Top KPI Strip */}
+      <div className="grid-4">
+        <div className="metric-cell" style={{ padding: "14px 16px" }}>
+          <div className="kicker-muted">Pending Decisions</div>
+          <div className="metric-value" style={{ fontSize: "26px" }}>
+            {pendingApprovals.length}
+          </div>
+          <div className="metric-sub">
+            {pendingEmails} emails · {pendingVoices} voices · {pendingCompanies} companies
+          </div>
+        </div>
+
+        <div className="metric-cell" style={{ padding: "14px 16px" }}>
+          <div className="kicker-muted">Vetted YouTube Pool</div>
+          <div className="metric-value" style={{ fontSize: "26px", color: "var(--accent-forest)" }}>
+            {voices.length}
+          </div>
+          <div className="metric-sub">Ready to attach to Brand pitches</div>
+        </div>
+
+        <div className="metric-cell" style={{ padding: "14px 16px" }}>
+          <div className="kicker-muted">Sent Brand Pitches</div>
+          <div className="metric-value" style={{ fontSize: "26px" }}>
+            {sentEmails.length}
+          </div>
+          <div className="metric-sub">
+            {repliedCount} replied · {signedCount} pilots signed
+          </div>
+        </div>
+
+        <div className="metric-cell" style={{ padding: "14px 16px" }}>
+          <div className="kicker-muted">Active Campaigns</div>
+          <div className="metric-value" style={{ fontSize: "26px" }}>
+            {campaigns.length}
+          </div>
+          <div className="metric-sub">
+            {followUps.length} deal follow-ups · {initialLeads.length} inbound leads
+          </div>
+        </div>
+      </div>
+
       {/* Tabs */}
       <div className="tab-bar">
         <button
           type="button"
-          className={`tab-btn ${tab === "followups" ? "tab-btn-active" : ""}`}
-          onClick={() => setTab("followups")}
+          className={`tab-btn ${tab === "inbox" ? "tab-btn-active" : ""}`}
+          onClick={() => setTab("inbox")}
         >
-          Follow-Up Radar ({followUps.length})
+          Decision Inbox ({pendingApprovals.length})
         </button>
         <button
           type="button"
@@ -234,7 +323,14 @@ export default function OpsWorkspace({
           className={`tab-btn ${tab === "auditor" ? "tab-btn-active" : ""}`}
           onClick={() => setTab("auditor")}
         >
-          Voice Identity Auditor ({voices.length})
+          Vetted Voices &amp; Auditor ({voices.length})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === "followups" ? "tab-btn-active" : ""}`}
+          onClick={() => setTab("followups")}
+        >
+          Follow-Up Radar ({followUps.length})
         </button>
         <button
           type="button"
@@ -244,6 +340,17 @@ export default function OpsWorkspace({
           Inbound Requests ({initialLeads.length})
         </button>
       </div>
+
+      {/* TAB 0: AGENT-FIRST HITL DECISION INBOX */}
+      {tab === "inbox" && (
+        <DecisionInbox
+          approvals={approvals}
+          onApprovalsChange={setApprovals}
+          onLlmUsageUpdate={setLlmUsage}
+          onVoiceApproved={refreshVoicesFromServer}
+          llmUsage={llmUsage}
+        />
+      )}
 
       {/* TAB 1: FOLLOW-UP RADAR */}
       {tab === "followups" && (

@@ -1,7 +1,10 @@
 import Navbar from "@/components/Navbar";
 import CompanyExplorerClient from "@/components/CompanyExplorerClient";
+import OperatorSubNav from "@/components/OperatorSubNav";
 import { isDatabaseConfigured } from "@/db";
+import { agentRepo } from "@/db/agent-repo";
 import { requireOperatorPage } from "@/lib/auth";
+import { getLlmUsageStats } from "@/lib/llm";
 import { getExplorerSummary, searchExplorerCompanies } from "@/services/explorer";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +17,8 @@ export default async function ExplorePage() {
     return (
       <div>
         <Navbar />
-        <main className="container" style={{ paddingTop: "48px", paddingBottom: "80px" }}>
+        <main className="container" style={{ paddingTop: "28px", paddingBottom: "80px" }}>
+          <OperatorSubNav active="explore" llmUsage={getLlmUsageStats()} />
           <div className="sheet" style={{ padding: "32px" }}>
             <span className="kicker">Database Required</span>
             <h1 style={{ fontSize: "30px", marginTop: "8px" }}>Connect Hetzner PostgreSQL</h1>
@@ -28,15 +32,23 @@ export default async function ExplorePage() {
     );
   }
 
-  const [initialSummary, initialData] = await Promise.all([
+  const [initialSummary, initialData, pendingApprovals, agentStorageStatus] = await Promise.all([
     getExplorerSummary({ b2bOnly: false }),
     searchExplorerCompanies({ b2bOnly: false, page: 1, limit: 24 }),
+    agentRepo.listApprovals({ status: "pending", limit: 100 }),
+    agentRepo.getStorageStatus(),
   ]);
 
   return (
     <div>
       <Navbar />
-      <main className="container" style={{ paddingTop: "36px", paddingBottom: "80px" }}>
+      <main className="container" style={{ paddingTop: "28px", paddingBottom: "80px" }}>
+        <OperatorSubNav
+          active="explore"
+          pendingCount={pendingApprovals.length}
+          llmUsage={getLlmUsageStats()}
+          agentStorageStatus={agentStorageStatus}
+        />
         <CompanyExplorerClient
           initialSummary={initialSummary}
           initialData={initialData}

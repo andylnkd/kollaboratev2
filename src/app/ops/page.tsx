@@ -1,7 +1,9 @@
 import Navbar from "@/components/Navbar";
 import OpsWorkspace from "@/components/OpsWorkspace";
+import { agentRepo } from "@/db/agent-repo";
 import { getStorageMode, repo } from "@/db/repository";
 import { requireOperatorPage } from "@/lib/auth";
+import { getLlmUsageStats } from "@/lib/llm";
 import { computeCampaignRoi, computeFollowUpQueue } from "@/services/operations";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +11,9 @@ export const dynamic = "force-dynamic";
 export default async function OpsPage() {
   await requireOperatorPage("/ops");
 
-  const [campaigns, voices, deals, leads] = await Promise.all([
+  const [approvals, agentStorageStatus, campaigns, voices, deals, leads] = await Promise.all([
+    agentRepo.listApprovals({ status: "all", limit: 120 }),
+    agentRepo.getStorageStatus(),
     repo.listCampaigns(),
     repo.listVoices(),
     repo.listDeals(),
@@ -26,17 +30,21 @@ export default async function OpsPage() {
   });
 
   const followUps = computeFollowUpQueue(deals);
+  const llmUsage = getLlmUsageStats();
 
   return (
     <div>
       <Navbar />
-      <main className="container" style={{ paddingTop: "36px", paddingBottom: "80px" }}>
+      <main className="container" style={{ paddingTop: "28px", paddingBottom: "80px" }}>
         <OpsWorkspace
+          initialApprovals={approvals}
           initialCampaigns={enrichedCampaigns}
           initialVoices={voices}
           initialFollowUps={followUps}
           initialLeads={leads}
+          initialLlmUsage={llmUsage}
           storageMode={getStorageMode()}
+          agentStorageStatus={agentStorageStatus}
         />
       </main>
     </div>
