@@ -34,7 +34,7 @@ interface Props {
   approvals: ApprovalQueueRecord[];
   onApprovalsChange: (updater: (prev: ApprovalQueueRecord[]) => ApprovalQueueRecord[]) => void;
   onLlmUsageUpdate: (usage: LlmUsageSnapshot) => void;
-  onVoiceApproved: () => void;
+  onVoiceApproved: () => Promise<void> | void;
   llmUsage: LlmUsageSnapshot;
 }
 
@@ -146,6 +146,16 @@ export default function DecisionInbox({
     };
   }, [queueView, pendingItems, resolvedItems]);
 
+  async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
+    const raw = await res.text();
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  }
+
   async function launchAgent(agentName: AgentName) {
     setRunningAgent(agentName);
     setRunFeedback(null);
@@ -160,13 +170,19 @@ export default function DecisionInbox({
           experimentId: experimentId.trim() || undefined,
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setRunFeedback({ kind: "error", message: data.error || "Agent run failed." });
+        setRunFeedback({
+          kind: "error",
+          message:
+            typeof data.error === "string"
+              ? data.error
+              : `Agent run failed (HTTP ${res.status}).`,
+        });
         return;
       }
       if (data.llmUsage) {
-        onLlmUsageUpdate(data.llmUsage);
+        onLlmUsageUpdate(data.llmUsage as LlmUsageSnapshot);
       }
       const newItems = Array.isArray(data.enqueued) ? (data.enqueued as ApprovalQueueRecord[]) : [];
       if (newItems.length > 0) {
@@ -176,11 +192,11 @@ export default function DecisionInbox({
         });
         setQueueView("pending");
       }
-      const runStatus = data.run?.status;
+      const runInfo = data.run as { status?: string; summary?: string } | undefined;
       setRunFeedback({
-        kind: runStatus === "paused_circuit_breaker" ? "warn" : "success",
+        kind: runInfo?.status === "paused_circuit_breaker" ? "warn" : "success",
         message:
-          data.run?.summary ||
+          runInfo?.summary ||
           `Completed ${agentName}: queued ${newItems.length} items for review.`,
       });
     } catch {
@@ -224,6 +240,11 @@ export default function DecisionInbox({
     editedFields?: string[]
   ) {
     setBusyId(item.id);
+    setCardNotice((prev) => {
+      const next = { ...prev };
+      delete next[item.id];
+      return next;
+    });
     try {
       let editedPayload: Record<string, unknown> | undefined;
       if (decision === "edited_approved" && editedFields) {
@@ -243,9 +264,15 @@ export default function DecisionInbox({
           rejectionReason: decision === "rejected" ? rejectReason.trim() || "Rejected by operator" : undefined,
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setCardNotice((prev) => ({ ...prev, [item.id]: data.error || "Could not save decision." }));
+        setCardNotice((prev) => ({
+          ...prev,
+          [item.id]:
+            typeof data.error === "string"
+              ? data.error
+              : `Could not save decision (HTTP ${res.status}).`,
+        }));
         return;
       }
 
@@ -255,13 +282,18 @@ export default function DecisionInbox({
         );
       }
       if (item.itemType === "voice_qa" && decision !== "rejected") {
-        onVoiceApproved();
+        await onVoiceApproved();
       }
-      if (data.executionNote) {
+      if (typeof data.executionNote === "string" && data.executionNote) {
         setRunFeedback({ kind: "success", message: data.executionNote });
       }
       setRejectingId(null);
       setRejectReason("");
+    } catch {
+      setCardNotice((prev) => ({
+        ...prev,
+        [item.id]: "Network error while saving decision.",
+      }));
     } finally {
       setBusyId(null);
     }
@@ -283,9 +315,15 @@ export default function DecisionInbox({
           createCampaignOnYes,
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        setCardNotice((prev) => ({ ...prev, [item.id]: data.error || "Failed to update outcome." }));
+        setCardNotice((prev) => ({
+          ...prev,
+          [item.id]:
+            typeof data.error === "string"
+              ? data.error
+              : `Failed to update outcome (HTTP ${res.status}).`,
+        }));
         return;
       }
       if (data.approval) {
@@ -293,7 +331,7 @@ export default function DecisionInbox({
           prev.map((a) => (a.id === item.id ? (data.approval as ApprovalQueueRecord) : a))
         );
       }
-      if (data.createdCampaignId) {
+      if (typeof data.createdCampaignId === "string" && data.createdCampaignId) {
         router.push(`/ops/campaigns/${data.createdCampaignId}`);
       } else {
         setRunFeedback({
@@ -301,6 +339,11 @@ export default function DecisionInbox({
           message: `Updated ${item.title} outcome to "${outcomeStage.replace("_", " ")}".`,
         });
       }
+    } catch {
+      setCardNotice((prev) => ({
+        ...prev,
+        [item.id]: "Network error while updating outcome.",
+      }));
     } finally {
       setBusyId(null);
     }
@@ -1062,35 +1105,63 @@ export default function DecisionInbox({
                       )}
                     </div>
 
-                    {item.itemType === "outbound_email" && item.status !== "rejected" && (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={isBusy || item.outcomeStage === "replied"}
-                          onClick={() => recordOutcome(item, "replied")}
-                        >
-                          Mark Replied
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={isBusy || item.outcomeStage === "meeting_booked"}
-                          onClick={() => recordOutcome(item, "meeting_booked")}
-                        >
-                          Booked Call
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={isBusy}
-                          onClick={() => recordOutcome(item, "pilot_signed", true)}
-                        >
-                          {isBusy ? <Loader2 size={14} /> : <Rocket size={14} />}
-                          Brand Said Yes → Create Campaign
-                        </button>
-                      </div>
-                    )}
+                    {item.itemType === "outbound_email" && item.status !== "rejected" && (() => {
+                      const createdCampaignId =
+                        typeof (item.resolvedPayloadJson as Record<string, unknown> | null)
+                          ?.createdCampaignId === "string"
+                          ? String(
+                              (item.resolvedPayloadJson as Record<string, unknown>).createdCampaignId
+                            )
+                          : null;
+                      return (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={
+                              isBusy ||
+                              item.outcomeStage === "replied" ||
+                              item.outcomeStage === "pilot_signed"
+                            }
+                            onClick={() => recordOutcome(item, "replied")}
+                          >
+                            Mark Replied
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={
+                              isBusy ||
+                              item.outcomeStage === "meeting_booked" ||
+                              item.outcomeStage === "pilot_signed"
+                            }
+                            onClick={() => recordOutcome(item, "meeting_booked")}
+                          >
+                            Booked Call
+                          </button>
+                          {createdCampaignId ? (
+                            <Link
+                              href={`/ops/campaigns/${createdCampaignId}`}
+                              className="btn btn-primary btn-sm"
+                            >
+                              <Rocket size={14} /> Open Created Campaign →
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={isBusy || item.outcomeStage === "pilot_signed"}
+                              onClick={() => recordOutcome(item, "pilot_signed", true)}
+                            >
+                              {isBusy ? <Loader2 size={14} /> : <Rocket size={14} />}
+                              {item.outcomeStage === "pilot_signed"
+                                ? "Pilot Signed"
+                                : "Brand Said Yes → Create Campaign"}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </article>

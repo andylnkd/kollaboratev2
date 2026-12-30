@@ -82,7 +82,7 @@ export default function OpsWorkspace({
 
   async function refreshVoicesFromServer() {
     try {
-      const res = await fetch("/api/voices");
+      const res = await fetch("/api/voices", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.voices)) setVoices(data.voices);

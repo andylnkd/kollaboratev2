@@ -322,38 +322,41 @@ export default function AgentsConsoleClient({
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="editorial-table">
+            <table className="editorial-table" style={{ fontSize: "12.5px" }}>
               <thead>
                 <tr>
-                  <th>Vertical</th>
-                  <th>Experiment</th>
-                  <th>Policy / Variant</th>
-                  <th>Type</th>
-                  <th>Decisions</th>
-                  <th>Accept %</th>
-                  <th>Edited</th>
-                  <th>Replied</th>
-                  <th>Meetings</th>
-                  <th>Pilots Signed</th>
+                  <th style={{ padding: "8px 10px", whiteSpace: "nowrap" }}>Vertical / Experiment</th>
+                  <th style={{ padding: "8px 10px", whiteSpace: "nowrap" }}>Policy / Variant</th>
+                  <th style={{ padding: "8px 10px", whiteSpace: "nowrap" }}>Type</th>
+                  <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Decisions</th>
+                  <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Accept %</th>
+                  <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Edited</th>
+                  <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Replied</th>
+                  <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Meetings</th>
+                  <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Pilots</th>
                 </tr>
               </thead>
               <tbody>
                 {scorecard.map((row) => (
                   <tr key={`${row.vertical}-${row.experimentId}-${row.policyVersion}-${row.itemType}`}>
-                    <td>
+                    <td style={{ padding: "10px 10px" }}>
                       <strong>{row.vertical}</strong>
+                      <div className="font-mono" style={{ fontSize: "11px", color: "var(--ink-muted)" }}>
+                        {row.experimentId}
+                      </div>
                     </td>
-                    <td className="font-mono" style={{ fontSize: "12px" }}>
-                      {row.experimentId}
-                    </td>
-                    <td className="font-mono" style={{ fontSize: "12px" }}>
+                    <td className="font-mono" style={{ padding: "10px 10px", fontSize: "11.5px", whiteSpace: "nowrap" }}>
                       {row.policyVersion}
                     </td>
-                    <td>
-                      <span className="badge">{row.itemType.replace("_", " ")}</span>
+                    <td style={{ padding: "10px 10px", whiteSpace: "nowrap" }}>
+                      <span className="badge" style={{ whiteSpace: "nowrap" }}>
+                        {row.itemType.replace("_", " ")}
+                      </span>
                     </td>
-                    <td className="font-mono">{row.totalDecisions}</td>
-                    <td>
+                    <td className="font-mono" style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
+                      {row.totalDecisions}
+                    </td>
+                    <td style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
                       <span
                         className={`badge ${
                           row.acceptRatePct >= 60
@@ -362,14 +365,24 @@ export default function AgentsConsoleClient({
                               ? "badge-danger"
                               : "badge-warn"
                         }`}
+                        style={{ whiteSpace: "nowrap" }}
                       >
                         {row.acceptRatePct}%
                       </span>
                     </td>
-                    <td className="font-mono">{row.edited}</td>
-                    <td className="font-mono">{row.replied}</td>
-                    <td className="font-mono">{row.meetingsBooked}</td>
-                    <td className="font-mono" style={{ fontWeight: 600, color: "var(--accent-forest)" }}>
+                    <td className="font-mono" style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
+                      {row.edited}
+                    </td>
+                    <td className="font-mono" style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
+                      {row.replied}
+                    </td>
+                    <td className="font-mono" style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>
+                      {row.meetingsBooked}
+                    </td>
+                    <td
+                      className="font-mono"
+                      style={{ padding: "10px 8px", fontWeight: 600, color: "var(--accent-forest)", whiteSpace: "nowrap" }}
+                    >
                       {row.pilotsSigned}
                     </td>
                   </tr>

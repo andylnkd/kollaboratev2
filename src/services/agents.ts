@@ -709,7 +709,10 @@ export async function runBrandOutreachAgent(params: {
 
   for (const prospect of targetProspects) {
     if (enqueued.length >= maxDrafts) break;
-    const pl = prospect.proposedPayloadJson as Record<string, unknown>;
+    const pl = (prospect.resolvedPayloadJson || prospect.proposedPayloadJson) as Record<
+      string,
+      unknown
+    >;
     const companyId = Number(pl.companyId || 0);
     const companyName = String(pl.companyName || prospect.title);
     const companyUrl = String(pl.companyUrl || "");
@@ -945,10 +948,19 @@ export async function resolveApprovalItem(params: {
 }): Promise<{
   approval: ApprovalQueueRecord;
   executionNote: string;
+  alreadyResolved?: boolean;
 }> {
   const item = await agentRepo.getApprovalById(params.approvalId);
   if (!item) {
     throw new Error("Approval item not found.");
+  }
+
+  if (item.status !== "pending") {
+    return {
+      approval: item,
+      executionNote: `Already resolved (${item.status.replace("_", " ")}). No duplicate action executed.`,
+      alreadyResolved: true,
+    };
   }
 
   const finalPayload =
@@ -988,7 +1000,7 @@ export async function resolveApprovalItem(params: {
         avgViews,
         buyerDensityScore: score,
         authenticityScore: Number(p.authenticityScore || 90),
-        verificationStatus: p.contactEmail ? "ownership_verified" : "audited",
+        verificationStatus: "audited",
         ownershipProof: `Approved by Operator via Decision Inbox (${item.policyVersion})`,
         legalName: null,
         entityName: null,
@@ -1026,11 +1038,17 @@ export async function resolveApprovalItem(params: {
           bodyText,
           replyTo: params.actorEmail || undefined,
         });
-        outcomeStage = "sent";
-        executionNote =
-          sendRes.mode === "resend" && sendRes.delivered
-            ? `Email sent live to ${to} via Resend.`
-            : `Approved & logged for ${to} (add RESEND_API_KEY in .env to send live automatically).`;
+        if (sendRes.mode === "resend" && sendRes.delivered) {
+          outcomeStage = "sent";
+          executionNote = `Email sent live to ${to} via Resend.`;
+        } else if (sendRes.mode === "resend" && !sendRes.delivered) {
+          throw new Error(
+            `Resend delivery failed for ${to}: ${sendRes.error || "Unknown email provider error"}. Kept in pending queue so you can retry.`
+          );
+        } else {
+          outcomeStage = "sent";
+          executionNote = `Approved & logged for ${to} (add RESEND_API_KEY in .env to send live automatically).`;
+        }
       } else {
         outcomeStage = "sent";
         executionNote = `Approved & logged (no recipient email entered — copy/send manually or add email).`;
@@ -1100,26 +1118,35 @@ export async function updateApprovalOutcome(params: {
   const item = await agentRepo.getApprovalById(params.approvalId);
   if (!item) throw new Error("Approval item not found.");
 
-  const updated = await agentRepo.updateApproval(item.id, {
-    outcomeStage: params.outcomeStage,
-  });
+  const basePayload = (item.resolvedPayloadJson || item.proposedPayloadJson || {}) as Record<
+    string,
+    unknown
+  >;
+  const existingCampaignId =
+    typeof basePayload.createdCampaignId === "string" && basePayload.createdCampaignId
+      ? basePayload.createdCampaignId
+      : null;
 
-  let createdCampaignId: string | null = null;
-  if (params.createCampaignOnYes || params.outcomeStage === "pilot_signed") {
-    const payload = (item.resolvedPayloadJson || item.proposedPayloadJson) as Record<string, unknown>;
-    const brandName = String(payload.companyName || item.title.replace(/^Pitch\s+/i, "")).trim();
-    const brandUrl = normalizeUrl(String(payload.companyUrl || "https://example.com"));
+  let createdCampaignId: string | null = existingCampaignId;
+  let updatedResolvedPayload = item.resolvedPayloadJson;
+
+  if (
+    !existingCampaignId &&
+    (params.createCampaignOnYes || params.outcomeStage === "pilot_signed")
+  ) {
+    const brandName = String(basePayload.companyName || item.title.replace(/^Pitch\s+/i, "")).trim();
+    const brandUrl = normalizeUrl(String(basePayload.companyUrl || "https://example.com"));
     const campaign = await repo.createCampaign({
       id: makeId("cmp"),
       clientToken: makeToken("client", brandName),
-      companyId: payload.companyId ? Number(payload.companyId) : null,
+      companyId: basePayload.companyId ? Number(basePayload.companyId) : null,
       brandName,
       brandUrl,
-      industry: String(payload.vertical || item.vertical),
+      industry: String(basePayload.vertical || item.vertical),
       productSummary:
-        String(payload.description || "").trim() ||
+        String(basePayload.description || "").trim() ||
         `${brandName} — ${item.vertical} sponsorship pilot initiated from Operator Decision Inbox.`,
-      targetBuyer: String(payload.targetBuyer || `Decision-makers in ${item.vertical}`),
+      targetBuyer: String(basePayload.targetBuyer || `Decision-makers in ${item.vertical}`),
       pitchStyle: "3-minute practical walkthrough — zero scripted hype, direct demo CTA",
       ctaGoal: "Book 15-minute qualified demo or download technical guide",
       doSay: ["Focus on real operational pain and verifiable results"],
@@ -1128,7 +1155,13 @@ export async function updateApprovalOutcome(params: {
       status: "active",
     });
     createdCampaignId = campaign.id;
+    updatedResolvedPayload = { ...basePayload, createdCampaignId: campaign.id };
   }
+
+  const updated = await agentRepo.updateApproval(item.id, {
+    outcomeStage: params.outcomeStage,
+    ...(updatedResolvedPayload ? { resolvedPayloadJson: updatedResolvedPayload } : {}),
+  });
 
   return { approval: updated || item, createdCampaignId };
 }

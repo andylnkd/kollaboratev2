@@ -110,9 +110,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...result, llmUsage: getLlmUsageStats() }, { status: 201 });
   } catch (err) {
     console.error("[OPS_AGENTS_RUN_ERROR]", err);
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Agent execution failed" },
-      { status: 500 }
-    );
+    const message = err instanceof Error ? err.message : "Agent execution failed";
+    const status = message.includes("DATABASE_URL is not configured") ? 400 : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }

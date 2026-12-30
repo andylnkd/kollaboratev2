@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { getDb, getPgPool, isDatabaseConfigured } from "@/db";
 import {
   agentRuns,
@@ -231,20 +231,30 @@ export const agentRepo = {
   }): Promise<ApprovalQueueRecord[]> {
     const limit = filter?.limit ?? 100;
     const db = await getAgentDb();
-    let rows: ApprovalQueueRecord[];
     if (db) {
-      rows = await db
-        .select()
-        .from(approvalQueue)
+      const conditions: SQL[] = [];
+      if (filter?.status && filter.status !== "all") {
+        conditions.push(eq(approvalQueue.status, filter.status));
+      }
+      if (filter?.itemType && filter.itemType !== "all") {
+        conditions.push(eq(approvalQueue.itemType, filter.itemType));
+      }
+      if (filter?.vertical) {
+        conditions.push(sql`lower(${approvalQueue.vertical}) = lower(${filter.vertical})`);
+      }
+
+      const query = db.select().from(approvalQueue);
+      const filteredQuery = conditions.length > 0 ? query.where(and(...conditions)) : query;
+      return filteredQuery
         .orderBy(desc(approvalQueue.score), desc(approvalQueue.createdAt))
-        .limit(250);
-    } else {
-      rows = [...readLocalAgentStore().approvals].sort(
-        (a, b) =>
-          b.score - a.score ||
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
+        .limit(limit);
     }
+
+    const rows = [...readLocalAgentStore().approvals].sort(
+      (a, b) =>
+        b.score - a.score ||
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
 
     return rows
       .filter((r) => {

@@ -27,7 +27,7 @@ function buildMcpServer(reqOrigin: string): McpServer {
   const appUrl = getAppUrl(reqOrigin);
   const server = new McpServer({
     name: "kollaborate-b2b-mcp",
-    version: "2.0.0",
+    version: "2.1.0",
   });
 
   server.registerTool(
