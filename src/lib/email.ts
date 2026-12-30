@@ -1,7 +1,7 @@
 /**
- * Lightweight transactional email helper via Resend REST API.
- * Falls back cleanly in local development so OTP verification can be tested
- * without configuring a live sending domain first.
+ * Lightweight transactional & human-approved outreach email helper via Resend REST API.
+ * Falls back cleanly when RESEND_API_KEY is not configured yet so workflows can be
+ * reviewed and logged end-to-end without failing.
  */
 
 interface SendOtpEmailInput {
@@ -56,4 +56,68 @@ export async function sendSigningOtpEmail(input: SendOtpEmailInput): Promise<{
   }
 
   return { delivered: true, mode: "resend" };
+}
+
+export interface SendApprovedOutreachInput {
+  to: string;
+  subject: string;
+  bodyText: string;
+  replyTo?: string;
+}
+
+/**
+ * Sends a human-approved plain-text outreach email via Resend.
+ * Uses OUTREACH_FROM if configured so cold outreach can run on a dedicated warmed domain
+ * without risking the primary kollaborate.co transactional domain.
+ */
+export async function sendApprovedOutreachEmail(input: SendApprovedOutreachInput): Promise<{
+  delivered: boolean;
+  mode: "resend" | "logged_no_key";
+  messageId?: string;
+  error?: string;
+}> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from =
+    process.env.OUTREACH_FROM?.trim() ||
+    process.env.EMAIL_FROM?.trim() ||
+    "Kollaborate <partners@kollaborate.co>";
+
+  if (!apiKey) {
+    console.log(
+      `[KOLLABORATE APPROVED OUTREACH LOG] To: ${input.to} | Subject: ${input.subject}`
+    );
+    return { delivered: false, mode: "logged_no_key" };
+  }
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [input.to],
+        ...(input.replyTo ? { reply_to: input.replyTo } : {}),
+        subject: input.subject,
+        text: input.bodyText,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error("[RESEND_OUTREACH_ERROR]", errText);
+      return { delivered: false, mode: "resend", error: errText.slice(0, 200) };
+    }
+
+    const data = await res.json();
+    return { delivered: true, mode: "resend", messageId: data?.id };
+  } catch (err) {
+    return {
+      delivered: false,
+      mode: "resend",
+      error: err instanceof Error ? err.message : "Network error sending outreach email",
+    };
+  }
 }

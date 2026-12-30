@@ -13,13 +13,21 @@ import {
 } from "@/services/operations";
 import { verifyPublishedYouTubeVideo } from "@/lib/youtube";
 import { getExplorerSummary, searchExplorerCompanies } from "@/services/explorer";
+import { agentRepo } from "@/db/agent-repo";
+import {
+  resolveApprovalItem,
+  runBrandOutreachAgent,
+  runCompanySelectionAgent,
+  runDealWatchdogAgent,
+  runYouTubeDiscoveryAgent,
+} from "@/services/agents";
 import { extractYouTubeVideoId, getAppUrl, makeId, makeToken, normalizeUrl } from "@/lib/utils";
 
 function buildMcpServer(reqOrigin: string): McpServer {
   const appUrl = getAppUrl(reqOrigin);
   const server = new McpServer({
     name: "kollaborate-b2b-mcp",
-    version: "2.0.0",
+    version: "2.1.0",
   });
 
   server.registerTool(
@@ -324,13 +332,122 @@ function buildMcpServer(reqOrigin: string): McpServer {
     }
   );
 
+  server.registerTool(
+    "select_daily_companies",
+    {
+      description:
+        "Deterministic ($0) intent-ranked company selector with 15% exploration slice, live website verification, and public contact email extraction. Enqueues top targets into the HITL Approval Queue.",
+      inputSchema: {
+        vertical: z.string().default("Industrial Automation"),
+        category: z.string().optional(),
+        query: z.string().optional(),
+        limit: z.number().int().min(1).max(12).default(6),
+        experimentId: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const result = await runCompanySelectionAgent({ ...args, trigger: "mcp" });
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
+  server.registerTool(
+    "discover_youtube_voices",
+    {
+      description:
+        "Demand-led YouTube channel discovery (search.list + Shorts filter + buyer-intent comment scan + Reverse-Sponsor extraction). Uses deterministic v0 scoring or optional fast_open/reasoning model tier, enqueuing candidates into the HITL Approval Queue.",
+      inputSchema: {
+        vertical: z.string().default("Industrial Automation"),
+        keywords: z.array(z.string()).optional(),
+        maxChannels: z.number().int().min(1).max(10).default(5),
+        modelTier: z.enum(["deterministic", "fast_open", "reasoning"]).default("deterministic"),
+        experimentId: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const result = await runYouTubeDiscoveryAgent({ ...args, trigger: "mcp" });
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
+  server.registerTool(
+    "draft_brand_outreach",
+    {
+      description:
+        "Demand-first outreach drafter pairing live target companies with up to 3 vetted YouTube channels and verbatim buyer comments. Always writes to the HITL Approval Queue (never auto-sends).",
+      inputSchema: {
+        vertical: z.string().default("Industrial Automation"),
+        maxDrafts: z.number().int().min(1).max(8).default(4),
+        modelTier: z.enum(["deterministic", "fast_open", "reasoning"]).default("deterministic"),
+        experimentId: z.string().optional(),
+        variant: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const result = await runBrandOutreachAgent({ ...args, trigger: "mcp" });
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
+  server.registerTool(
+    "run_deal_watchdog",
+    {
+      description:
+        "Deterministic ($0) deal exception scanner checking unsigned contracts (>48h), pending factual reviews, overdue follow-ups, and missing live tracking links.",
+      inputSchema: {},
+    },
+    async () => {
+      const result = await runDealWatchdogAgent({ trigger: "mcp" });
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
+  server.registerTool(
+    "list_approval_queue",
+    {
+      description:
+        "List items waiting in the Human-in-the-Loop Approval Queue (outbound_email, voice_qa, company_prospect, deal_exception).",
+      inputSchema: {
+        status: z
+          .enum(["pending", "approved", "edited_approved", "rejected", "executed", "all"])
+          .default("pending"),
+        itemType: z
+          .enum(["outbound_email", "voice_qa", "company_prospect", "deal_exception", "all"])
+          .default("all"),
+        vertical: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const approvals = await agentRepo.listApprovals(args);
+      return { content: [{ type: "text", text: JSON.stringify({ approvals }, null, 2) }] };
+    }
+  );
+
+  server.registerTool(
+    "resolve_approval_item",
+    {
+      description:
+        "Resolve an Approval Queue item (approved, edited_approved, or rejected with reason), executing its authorized side-effect and recording an immutable decision_events training row.",
+      inputSchema: {
+        approvalId: z.string(),
+        decision: z.enum(["approved", "edited_approved", "rejected"]),
+        editedPayload: z.record(z.string(), z.unknown()).optional(),
+        rejectionReason: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const result = await resolveApprovalItem(args);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+
   return server;
 }
 
 export async function GET(req: NextRequest) {
   return NextResponse.json({
     name: "kollaborate-b2b-mcp",
-    version: "2.0.0",
+    version: "2.1.0",
     transport: "Streamable HTTP (JSON-RPC 2.0 POST /api/mcp)",
     endpoint: `${getAppUrl(req.nextUrl.origin)}/api/mcp`,
     tools: [
@@ -342,6 +459,12 @@ export async function GET(req: NextRequest) {
       "list_followups",
       "verify_published_video",
       "search_companies",
+      "select_daily_companies",
+      "discover_youtube_voices",
+      "draft_brand_outreach",
+      "run_deal_watchdog",
+      "list_approval_queue",
+      "resolve_approval_item",
     ],
   });
 }

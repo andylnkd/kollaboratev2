@@ -259,6 +259,107 @@ export const leads = pgTable("leads", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export type AgentName =
+  | "select_daily_companies"
+  | "discover_youtube_voices"
+  | "draft_brand_outreach"
+  | "run_deal_watchdog";
+
+export type ApprovalItemType =
+  | "outbound_email"
+  | "voice_qa"
+  | "company_prospect"
+  | "deal_exception";
+
+export type ApprovalStatus =
+  | "pending"
+  | "approved"
+  | "edited_approved"
+  | "rejected"
+  | "executed";
+
+export type OutcomeStage = "none" | "sent" | "replied" | "meeting_booked" | "pilot_signed";
+
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: text("id").primaryKey(),
+    agentName: text("agent_name").$type<AgentName>().notNull(),
+    vertical: text("vertical").notNull(),
+    experimentId: text("experiment_id").notNull(),
+    modelTier: text("model_tier").notNull().default("deterministic"), // deterministic | fast_open | reasoning
+    trigger: text("trigger").notNull().default("manual"), // manual | mcp | cron
+    status: text("status").notNull().default("completed"), // running | completed | paused_circuit_breaker | failed
+    itemsProcessed: integer("items_processed").notNull().default(0),
+    itemsEnqueued: integer("items_enqueued").notNull().default(0),
+    estCostUsdCents: integer("est_cost_usd_cents").notNull().default(0),
+    summary: text("summary").notNull().default(""),
+    metadataJson: jsonb("metadata_json").$type<Record<string, unknown>>(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [index("agent_runs_name_idx").on(table.agentName)]
+);
+
+export const approvalQueue = pgTable(
+  "approval_queue",
+  {
+    id: text("id").primaryKey(),
+    agentRunId: text("agent_run_id"),
+    itemType: text("item_type").$type<ApprovalItemType>().notNull(),
+    vertical: text("vertical").notNull(),
+    experimentId: text("experiment_id").notNull(),
+    policyVersion: text("policy_version").notNull().default("deterministic_v0"),
+    modelTier: text("model_tier").notNull().default("deterministic"),
+    score: integer("score").notNull().default(50),
+    title: text("title").notNull(),
+    subtitle: text("subtitle").notNull().default(""),
+    targetRef: text("target_ref").notNull(),
+    evidenceJson: jsonb("evidence_json").$type<Record<string, unknown>>().notNull().default({}),
+    featureSnapshotJson: jsonb("feature_snapshot_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    proposedPayloadJson: jsonb("proposed_payload_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    status: text("status").$type<ApprovalStatus>().notNull().default("pending"),
+    resolvedPayloadJson: jsonb("resolved_payload_json").$type<Record<string, unknown> | null>(),
+    rejectionReason: text("rejection_reason"),
+    outcomeStage: text("outcome_stage").$type<OutcomeStage>().notNull().default("none"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("approval_queue_status_idx").on(table.status),
+    index("approval_queue_type_idx").on(table.itemType),
+    index("approval_queue_target_idx").on(table.targetRef),
+  ]
+);
+
+export const decisionEvents = pgTable(
+  "decision_events",
+  {
+    id: serial("id").primaryKey(),
+    approvalId: text("approval_id").notNull(),
+    itemType: text("item_type").$type<ApprovalItemType>().notNull(),
+    vertical: text("vertical").notNull(),
+    experimentId: text("experiment_id").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    decision: text("decision").notNull(), // approved | edited_approved | rejected
+    humanEditDiffJson: jsonb("human_edit_diff_json").$type<Record<string, unknown> | null>(),
+    rejectionReason: text("rejection_reason"),
+    outcomeStage: text("outcome_stage").$type<OutcomeStage>().notNull().default("none"),
+    actorEmail: text("actor_email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("decision_events_approval_idx").on(table.approvalId),
+    index("decision_events_type_idx").on(table.itemType),
+  ]
+);
+
 export type CampaignRecord = typeof campaigns.$inferSelect;
 export type VoiceRecord = typeof voices.$inferSelect;
 export type DealRecord = typeof deals.$inferSelect;
@@ -267,3 +368,6 @@ export type LinkClickRecord = typeof linkClicks.$inferSelect;
 export type ConversionEventRecord = typeof conversionEvents.$inferSelect;
 export type VideoSnapshotRecord = typeof videoSnapshots.$inferSelect;
 export type LeadRecord = typeof leads.$inferSelect;
+export type AgentRunRecord = typeof agentRuns.$inferSelect;
+export type ApprovalQueueRecord = typeof approvalQueue.$inferSelect;
+export type DecisionEventRecord = typeof decisionEvents.$inferSelect;

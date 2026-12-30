@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import CampaignDetailClient from "@/components/CampaignDetailClient";
+import OperatorSubNav from "@/components/OperatorSubNav";
+import { agentRepo } from "@/db/agent-repo";
 import { repo } from "@/db/repository";
 import { requireOperatorPage } from "@/lib/auth";
+import { getLlmUsageStats } from "@/lib/llm";
 import { getAppUrl } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -18,15 +21,23 @@ export default async function CampaignOpsDetailPage(context: {
     notFound();
   }
 
-  const [deals, voices] = await Promise.all([
+  const [deals, voices, pendingApprovals, agentStorageStatus] = await Promise.all([
     repo.listDeals(campaign.id),
     repo.listVoices(),
+    agentRepo.listApprovals({ status: "pending", limit: 100 }),
+    agentRepo.getStorageStatus(),
   ]);
 
   return (
     <div>
       <Navbar />
-      <main className="container" style={{ paddingTop: "32px", paddingBottom: "80px" }}>
+      <main className="container" style={{ paddingTop: "28px", paddingBottom: "80px" }}>
+        <OperatorSubNav
+          active="inbox"
+          pendingCount={pendingApprovals.length}
+          llmUsage={getLlmUsageStats()}
+          agentStorageStatus={agentStorageStatus}
+        />
         <CampaignDetailClient
           campaign={campaign}
           initialDeals={deals}
